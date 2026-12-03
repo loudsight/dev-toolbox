@@ -47,11 +47,11 @@ import picocli.CommandLine.Option;
 public final class KbCheckLinks implements SynCommand {
 
     /** Build output and tooling directories: never a place a reference can rot. */
-    private static final String BASE_EXCLUDES = "/target/|.ignored|\\.git/|node_modules/|\\.idea/";
+    private static final String BASE_EXCLUDES = "/target/|.ignored|\\.git/|node_modules/|\\.idea/|\\.syn-cache/";
     private static final List<String> INCLUDES = List.of("--include=*.md", "--include=*.java", "--include=*.sh", "--include=*.xml",
             "--include=*.yaml", "--include=*.yml", "--include=*.json", "--include=*.js", "--include=*.mjs", "--include=*.py",
             "--include=*.html", "--exclude-dir=node_modules", "--exclude-dir=target", "--exclude-dir=.git",
-            "--exclude-dir=.ignored", "--exclude-dir=.idea");
+            "--exclude-dir=.ignored", "--exclude-dir=.idea", "--exclude-dir=.syn-cache");
     private static final String DEFAULT_DIR = "kb";
     private static final List<String> DEFAULT_SUBDIRS = List.of("plans", "issues", "recipes", "architecture", "decisions", "skills", "reports");
     private static final Pattern LEADING_NON_LETTERS = Pattern.compile("^[^A-Za-z]*");
