@@ -130,6 +130,18 @@ class KbCheckLinksTest {
     }
 
     @Test
+    void theSynCacheDirectoryIsNotScanned(@TempDir Path root) throws Exception {
+        Fixtures.write(root.resolve("kb/README.md"), "See kb/plans/gone.md\n");
+        Fixtures.write(root.resolve(".syn-cache/worker-digest/a/d.json"), "{\"q\":\"kb/plans/cached-gone.md\"}\n");
+        Fixtures.gitInit(root);
+
+        Result result = Fixtures.run(new KbCheckLinks(), root);
+
+        assertTrue(result.stdout().contains("kb/plans/gone.md"), result.stdout());
+        assertFalse(result.stdout().contains("cached-gone"), result.stdout());
+    }
+
+    @Test
     void excludedPathsAreNotReported(@TempDir Path root) throws Exception {
         Fixtures.write(root.resolve("kb/README.md"), "See kb/plans/gone.md\n");
         Fixtures.write(root.resolve("kb/staging/old.md"), "See kb/plans/also-gone.md\n");
