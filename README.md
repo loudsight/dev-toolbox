@@ -9,11 +9,44 @@ one; `syn <command> --help` explains it.
 | `syn-spi` | The interface a command implements (`SynCommand`), and the types it is handed. Write your own commands against this: [`docs/PLUGIN_SPI.md`](docs/PLUGIN_SPI.md). |
 | `syn-core` | Helpers commands share: running processes, reading settings (`.syn/config.properties`), output, locks. |
 | `syn-cli` | The head: finds commands, enforces each command's tier, runs one. |
-| `syn-plugin-kit` | The generic commands: dead-link check for a knowledge base, a command scaffold, convention and shell-ceiling checks, a script catalog, a guard that keeps private strings and secrets out of public repositories, and tools over local Claude Code sessions. |
+| `syn-plugin-kit` | The generic commands: dead-link check for a knowledge base, a command scaffold, convention and shell-ceiling checks, a script catalog, a guard that keeps private strings and secrets out of public repositories, tools over local Claude Code sessions, and parallel-work trees (`worktree-*`, below). |
 | [`launcher/`](launcher/README.md) | What a repository copies to use syn: a `pom.xml` that fetches the above from Maven Central, and a small `syn` script. |
 
 Plugins are directories (`<name>/current/libs/*.jar`) found under the plugins directory; each gets its own class loader. Two plugins
 offering the same command name is an error until `.syn/config.properties` says which wins (`override.<command>=<plugin>`), and
 `syn --list-plugins` shows what is there. Every setting has a default, so a repository needs no configuration to start.
+
+## Parallel-work trees
+
+Five commands give each agent or task its own checkout: `worktree-create`, `worktree-env`, `worktree-land`,
+`worktree-remove`, `worktree-sweep` (`syn <command> --help`). `worktree-create` makes `<root>/<name>/<repo>` (a detached git
+worktree with its submodules cloned from the main checkout) and beside it a Maven repository of its own (`m2/`, wired in by an
+untracked `.mvn/maven.config`; a tracked one is left alone) and `.syn-session` (owner, port offset, compose project).
+`worktree-land` rebases the tree onto the main checkout's branch and fast-forwards it, refusing unless given the worker's
+`mvn -o verify` result line (`--verify-line`) or a reason (`--no-verify-claim`); it never pushes. `worktree-remove` refuses dirty or
+unlanded work without `--force`. `worktree-sweep` lists trees, removes idle landed ones and archives the rest first. Every
+command leaves a sandbox alone unless it is proven to be this repository's, so several repositories can share one root. The
+Claude Code transcript and session checks are specific to Claude Code.
+
+| Setting (`.syn/config.properties`) | Default | Meaning |
+|---|---|---|
+| `worktree.root` | `../wt` beside the repository | where sandboxes go |
+| `worktree.branch` | `master` | the branch trees start at and land on, in the repository and its submodules |
+| `worktree.link` | `kb` | tree-relative paths linked, in each new tree, to the main checkout's real target (a list) |
+| `worktree.sandbox-link.<name>` | none | a link `<name>` in each sandbox, to this path from the main checkout |
+| `worktree.env.root-variable` | none | a second variable `worktree-env` sets to the sandbox, besides `SYN_WORKTREE_ROOT` |
+| `worktree.sweep.idle-hours` | 6 | how long without activity makes a tree idle |
+| `worktree.sweep.min-age-hours` | 24 | how old a tree must be before it counts as removable by callers that ask |
+| `worktree.sweep.transcripts` | `~/.claude/projects` | where agent transcripts are read for activity |
+| `worktree.archive` | `~/.syn/worktree-archive` | where unlanded work is archived before removal |
+
+Claude Code hooks, in `.claude/settings.json` (the name comes from the hook's JSON on stdin):
+
+```json
+{"hooks": {
+  "WorktreeCreate": [{"hooks": [{"type": "command", "command": "syn worktree-create --from-hook --print-path", "timeout": 300}]}],
+  "WorktreeRemove": [{"hooks": [{"type": "command", "command": "syn worktree-remove --from-hook", "timeout": 120}]}]
+}}
+```
 
 Java 25. Build: `mvn verify`.
