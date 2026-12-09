@@ -14,3 +14,8 @@ com.loudsight.syn.plugin.kit.WorktreeRemove
 com.loudsight.syn.plugin.kit.WorktreeLand
 com.loudsight.syn.plugin.kit.WorktreeSweep
 com.loudsight.syn.plugin.kit.WorktreeEnv
+com.loudsight.syn.plugin.kit.CoordGetEntry
+com.loudsight.syn.plugin.kit.CoordNext
+com.loudsight.syn.plugin.kit.CoordPlanShow
+com.loudsight.syn.plugin.kit.CoordCheckPlan
+com.loudsight.syn.plugin.kit.CoordLogDecision
