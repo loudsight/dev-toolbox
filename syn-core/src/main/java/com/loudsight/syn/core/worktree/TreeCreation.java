@@ -1,0 +1,181 @@
+package com.loudsight.syn.core.worktree;
+
+import com.loudsight.scriptkit.Cmd;
+import com.loudsight.syn.spi.Context;
+import com.loudsight.syn.spi.ExitCodes;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Makes an isolated tree for parallel work: a sandbox {@code <worktree.root>/<name>/} holding a detached git worktree, a
+ * tree-local Maven repo ({@code m2/}, wired in through an untracked {@code .mvn/maven.config} that falls back to the
+ * shared {@code ~/.m2/repository} as tail, so an install in one tree never changes what another resolves) and the
+ * configured links ({@link WorktreeSettings#links()}, {@link WorktreeSettings#sandboxLinks()}), plus
+ * {@code .syn-session} (id, owning repository, port offset and compose project for tests). Submodules are cloned from
+ * the main tree's own, not from the network. A tracked {@code .mvn/maven.config} is never overwritten.
+ */
+public final class TreeCreation {
+
+    private TreeCreation() {
+    }
+
+    /**
+     * Creates the tree {@code name}, detached at {@code base} (null: the configured branch), or reuses it. Refuses a name
+     * whose sandbox is not proven to be this repository's. Prints the tree's path, and nothing else, on stdout.
+     */
+    public static int create(Context context, String name, @Nullable String base) {
+        String safe = name.replaceAll("[^A-Za-z0-9._-]", "-").replaceFirst("^[.-]+", "x");
+        Path main = Worktrees.mainTree(context);
+        WorktreeSettings settings = WorktreeSettings.load(main);
+        String start = base == null ? settings.branch() : base;
+        Path sandbox = Worktrees.root(main).resolve(safe);
+        Path tree = sandbox.resolve(settings.treeName());
+        String notOwned = occupied(sandbox) ? Worktrees.notOwnedReason(main, sandbox, settings.treeName()) : null;
+        if (notOwned != null) {
+            context.out().errorln("worktree-create: REFUSED, " + sandbox + " left alone: " + notOwned + "; use another name");
+            return ExitCodes.FAILURE;
+        }
+        if (Worktrees.exists(tree)) {
+            context.out().errorln("worktree-create: " + tree + " already exists, reusing it");
+            context.out().println(tree.toString());
+            return ExitCodes.OK;
+        }
+        if (context.dryRun()) {
+            context.out().errorln("would create " + tree + " detached at " + start + " with " + sandbox.resolve("m2"));
+            context.out().println(tree.toString());
+            return ExitCodes.OK;
+        }
+        try {
+            Worktrees.locked(Worktrees.parent(sandbox), () -> {
+                Files.createDirectories(sandbox);
+                // First, so that a sandbox left by a failed step below still names its owner.
+                Files.writeString(sandbox.resolve(Worktrees.SESSION_FILE), Worktrees.sessionText(safe, sandbox, main), StandardCharsets.UTF_8);
+                Worktrees.git(main, "worktree", "add", "--detach", tree.toString(), start);
+                addSubmodules(main, tree, context);
+                linkIntoSandbox(main, sandbox, settings.sandboxLinks());
+                linkIntoTree(context, main, tree, settings.links());
+                writeMavenConfig(context, sandbox, tree);
+                exclude(main, settings.links());
+                WorktreeRegistry.put(Worktrees.parent(sandbox), WorktreeRegistry.Entry.fresh(safe, tree, Worktrees.git(tree, "rev-parse", "HEAD")));
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        context.out().println(tree.toString());
+        return ExitCodes.OK;
+    }
+
+    /** Whether something other than an empty directory is already at {@code sandbox}. */
+    private static boolean occupied(Path sandbox) {
+        if (!Files.isDirectory(sandbox)) {
+            return Worktrees.exists(sandbox);
+        }
+        try (Stream<Path> children = Files.list(sandbox)) {
+            return children.findAny().isPresent();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Clones each submodule from the main tree's copy (no network), then points its remote back at the real URL. */
+    private static void addSubmodules(Path main, Path tree, Context context) {
+        Worktrees.git(tree, "submodule", "init");
+        for (String line : Cmd.of("git", "-C", main.toString(), "config", "--file", ".gitmodules", "--get-regexp", "^submodule\\..*\\.path$")
+                .capture().lines()) {
+            String key = line.substring(0, line.indexOf(' '));
+            String submodule = key.substring("submodule.".length(), key.length() - ".path".length());
+            String path = line.substring(line.indexOf(' ') + 1).strip();
+            if (!Files.exists(main.resolve(path).resolve(".git"))) {
+                context.out().errorln("worktree-create: " + path + " is not initialised in the main tree, left empty");
+                continue;
+            }
+            String url = Worktrees.git(tree, "config", "submodule." + submodule + ".url");
+            Worktrees.git(tree, "config", "submodule." + submodule + ".url", main.resolve(path).toString());
+            Cmd.Result cloned = Cmd.of("git", "-C", tree.toString(), "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", path).capture();
+            Worktrees.git(tree, "config", "submodule." + submodule + ".url", url);
+            if (!cloned.ok()) {
+                throw new IllegalStateException("submodule " + path + " would not check out (is its pointer commit in the main tree's copy?)");
+            }
+            Worktrees.git(tree.resolve(path), "remote", "set-url", "origin", url);
+        }
+    }
+
+    private static void linkIntoSandbox(Path main, Path sandbox, Map<String, String> links) throws IOException {
+        for (Map.Entry<String, String> link : links.entrySet()) {
+            Path target = main.resolve(link.getValue()).normalize();
+            Path at = sandbox.resolve(link.getKey());
+            if (Files.isDirectory(target) && !Worktrees.exists(at)) {
+                Files.createSymbolicLink(at, target);
+            }
+        }
+    }
+
+    private static void linkIntoTree(Context context, Path main, Path tree, List<String> links) throws IOException {
+        for (String link : links) {
+            Path source = main.resolve(link);
+            if (!Files.isDirectory(source)) {
+                continue;
+            }
+            Path at = tree.resolve(link);
+            if (!Worktrees.exists(at)) {
+                Files.createDirectories(Worktrees.parent(at));
+                Files.createSymbolicLink(at, source.toRealPath());
+            } else if (Files.isSymbolicLink(at) && !Files.exists(at)) {
+                completeLink(context, tree, link, source);
+            }
+        }
+    }
+
+    /**
+     * Gives a committed relative link that dangles in the tree ({@code kb -> ../kb}) its target, when that lies directly in
+     * the sandbox. Nothing is written anywhere else.
+     */
+    private static void completeLink(Context context, Path tree, String link, Path source) throws IOException {
+        Path at = tree.resolve(link);
+        Path target = Worktrees.parent(at).resolve(Files.readSymbolicLink(at)).normalize();
+        if (Worktrees.parent(tree).equals(target.getParent()) && !Worktrees.exists(target)) {
+            Files.createSymbolicLink(target, source.toRealPath());
+        } else {
+            context.out().errorln("worktree-create: " + link + " dangles in the tree (points to " + target + "), left as it is");
+        }
+    }
+
+    /** Skips a tracked {@code .mvn/maven.config}: overwriting it would leave the new tree dirty. */
+    private static void writeMavenConfig(Context context, Path sandbox, Path tree) throws IOException {
+        Path config = tree.resolve(".mvn").resolve("maven.config");
+        if (Worktrees.exists(config)) {
+            context.out().errorln("worktree-create: .mvn/maven.config is tracked, left as it is; this tree has no Maven repo of its own");
+            return;
+        }
+        Files.createDirectories(sandbox.resolve("m2"));
+        Files.createDirectories(Worktrees.parent(config));
+        Files.writeString(config, "-Dmaven.repo.local=" + sandbox.resolve("m2").resolve("repository") + "\n"
+                + "-Dmaven.repo.local.tail=" + Path.of(System.getProperty("user.home"), ".m2", "repository") + "\n", StandardCharsets.UTF_8);
+    }
+
+    /** Keeps what create adds to a tree out of its status. The exclude file is shared by every worktree of the repo. */
+    private static void exclude(Path main, List<String> links) throws IOException {
+        Path exclude = Path.of(Worktrees.git(main, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"));
+        Files.createDirectories(Worktrees.parent(exclude));
+        StringBuilder lines = new StringBuilder(Files.exists(exclude) ? Files.readString(exclude, StandardCharsets.UTF_8) : "");
+        String before = lines.toString();
+        List<String> patterns = new ArrayList<>(List.of(".mvn/maven.config"));
+        links.forEach(link -> patterns.add("/" + link));
+        for (String pattern : patterns) {
+            if (lines.toString().lines().noneMatch(pattern::equals)) {
+                lines.append(lines.isEmpty() || lines.charAt(lines.length() - 1) == '\n' ? "" : "\n").append(pattern).append('\n');
+            }
+        }
+        if (!before.contentEquals(lines)) {
+            Files.writeString(exclude, lines, StandardCharsets.UTF_8);
+        }
+    }
+}

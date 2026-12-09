@@ -102,31 +102,87 @@ public final class Worktrees {
     }
 
     /**
-     * Whether {@code sandbox} belongs to the repository at {@code main}: its session names it ({@code repo=}), or, for a
-     * session that names none, it holds a checkout called {@code treeName}.
+     * Why {@code sandbox} is not this repository's to touch, or null when it is proven to be. A session naming another
+     * repository ({@code repo=}) or a checkout of another repository anywhere directly in the sandbox rules it out.
+     * Otherwise the proof is the git directory of the checkout {@code treeName}, or, when that checkout is gone, the
+     * recorded {@code repo=} or the main tree's worktree list (sessions made before the owner was recorded).
      */
-    public static boolean ownedBy(Path sandbox, Path main, String treeName) {
+    public static @Nullable String notOwnedReason(Path main, Path sandbox, String treeName) {
         Optional<String> repo = sessionValue(sandbox, "repo");
-        return repo.isPresent() ? sameRepo(Path.of(repo.get()), main) : Files.isDirectory(sandbox.resolve(treeName));
+        if (repo.isPresent() && !samePath(Path.of(repo.get()), main)) {
+            return "belongs to another repository (" + repo.get() + ")";
+        }
+        Path ownGitDir = commonGitDir(main).orElseThrow(() -> new IllegalStateException(main + " is not a git repository"));
+        for (Path child : directories(sandbox)) {
+            if (exists(child.resolve(".git"))) {
+                Optional<Path> gitDir = commonGitDir(child);
+                if (gitDir.isEmpty()) {
+                    return "ownership cannot be proven (git cannot read " + child + ")";
+                }
+                if (!samePath(gitDir.get(), ownGitDir)) {
+                    return "belongs to another repository (" + child + " uses " + gitDir.get() + ")";
+                }
+            }
+        }
+        Path tree = sandbox.resolve(treeName);
+        boolean proven = exists(tree) ? exists(tree.resolve(".git")) : repo.isPresent() || listsWorktree(main, sandbox, treeName);
+        return proven ? null : "ownership cannot be proven (no checkout of this repository and no record of it)";
     }
 
-    private static boolean sameRepo(Path recorded, Path main) {
-        try {
-            return Files.isSameFile(recorded, main);
+    /** The real directories (links not followed) directly in {@code dir}; none when it is not a directory. */
+    private static List<Path> directories(Path dir) {
+        if (!Files.isDirectory(dir)) {
+            return List.of();
+        }
+        try (Stream<Path> children = Files.list(dir)) {
+            return children.filter(child -> Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)).sorted().toList();
         } catch (IOException e) {
-            return recorded.toAbsolutePath().normalize().equals(main.toAbsolutePath().normalize());
+            throw new UncheckedIOException(e);
         }
     }
 
-    /** This repository's sandboxes under {@code root}: those holding its checkout or its {@code .syn-session}. */
-    public static List<Path> sandboxes(Path root, Path main, String treeName) {
+    private static Optional<Path> commonGitDir(Path checkout) {
+        Cmd.Result result = Cmd.of("git", "-C", checkout.toString(), "rev-parse", "--path-format=absolute", "--git-common-dir").discardErr().capture();
+        return result.ok() ? Optional.of(Path.of(result.stdout().strip())) : Optional.empty();
+    }
+
+    /** Whether the main tree still records a worktree at the sandbox's checkout {@code treeName}. */
+    public static boolean listsWorktree(Path main, Path sandbox, String treeName) {
+        if (!Files.isDirectory(sandbox)) {
+            return false;
+        }
+        try {
+            String wanted = "worktree " + sandbox.toRealPath().resolve(treeName);
+            return git(main, "worktree", "list", "--porcelain").lines().anyMatch(wanted::equals);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static boolean samePath(Path first, Path second) {
+        try {
+            return Files.isSameFile(first, second);
+        } catch (IOException e) {
+            return first.toAbsolutePath().normalize().equals(second.toAbsolutePath().normalize());
+        }
+    }
+
+    /**
+     * Whatever looks like a sandbox under {@code root}, whoever owns it: directories holding a checkout called
+     * {@code treeName} or a {@code .syn-session} (a checkout that is gone, or another repository's).
+     */
+    public static List<Path> candidates(Path root, String treeName) {
         try (Stream<Path> children = Files.list(root)) {
             return children.filter(child -> Files.isDirectory(child.resolve(treeName)) || Files.isRegularFile(child.resolve(SESSION_FILE)))
-                    .filter(child -> ownedBy(child, main, treeName))
                     .sorted().toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** This repository's sandboxes under {@code root}: the candidates proven to be its own ({@link #notOwnedReason}). */
+    public static List<Path> sandboxes(Path root, Path main, String treeName) {
+        return candidates(root, treeName).stream().filter(child -> notOwnedReason(main, child, treeName) == null).toList();
     }
 
     /**

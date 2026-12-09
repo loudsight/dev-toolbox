@@ -118,9 +118,12 @@ class WorktreeHelpersTest {
 
     @Test
     void aSessionWithoutAnOwnerIsOursOnlyWhileItHoldsOurCheckout() throws IOException {
+        newTree("old");
         Path old = root.resolve("old");
-        Files.createDirectories(old.resolve("widget"));
         Files.writeString(old.resolve(Worktrees.SESSION_FILE), "name=old\n");
+        Path plain = root.resolve("plain");
+        Files.createDirectories(plain.resolve("widget"));
+        Files.writeString(plain.resolve(Worktrees.SESSION_FILE), "name=plain\n");
 
         assertEquals(List.of(old), sandboxes());
     }
