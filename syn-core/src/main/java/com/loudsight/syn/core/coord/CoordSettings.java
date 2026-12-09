@@ -1,9 +1,11 @@
 package com.loudsight.syn.core.coord;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -31,6 +33,11 @@ public final class CoordSettings {
     /** The branch work lands on: the worktree commands' own key, so one setting names it for both. */
     public static final String BRANCH = "worktree.branch";
     public static final String REASON_FIELD = "coord.reason-field";
+    public static final String DECISION_ASK = "coord.decision.ask";
+
+    /** The categories always asked when {@link #DECISION_ASK} is unset. */
+    public static final List<String> DEFAULT_DECISION_ASK = List.of("deploy", "release", "data-delete", "credential",
+            "money", "public-interface");
 
     /** The whole-number keys (each a count or days, 0 or more). */
     private static final List<String> COUNTS = List.of(
@@ -70,6 +77,27 @@ public final class CoordSettings {
         opsShare();
         floorPercent();
         reasonField();
+        decisionAsk();
+    }
+
+    /**
+     * The decision categories that are always asked and never logged as a default ({@code coord.decision.ask}, a comma
+     * list of lowercase words; default {@link #DEFAULT_DECISION_ASK}). A listed category that is also reversible is
+     * asked.
+     */
+    public Set<String> decisionAsk() {
+        Optional<String> value = lookup.apply(DECISION_ASK);
+        if (value.isEmpty()) {
+            return Set.copyOf(DEFAULT_DECISION_ASK);
+        }
+        Set<String> categories = new LinkedHashSet<>();
+        for (String part : value.get().split("\\s*,\\s*", -1)) {
+            if (!part.matches("[a-z][a-z0-9-]*")) {
+                throw new Malformed(DECISION_ASK, value.get(), "a comma list of lowercase words (letters, digits, -)");
+            }
+            categories.add(part);
+        }
+        return Set.copyOf(categories);
     }
 
     /** The coordinator plan, repo-relative (default {@code kb/plans/coordinator-plan.md}). */
