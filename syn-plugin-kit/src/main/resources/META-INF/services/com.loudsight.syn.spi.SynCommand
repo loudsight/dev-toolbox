@@ -19,3 +19,6 @@ com.loudsight.syn.plugin.kit.CoordNext
 com.loudsight.syn.plugin.kit.CoordPlanShow
 com.loudsight.syn.plugin.kit.CoordCheckPlan
 com.loudsight.syn.plugin.kit.CoordLogDecision
+com.loudsight.syn.plugin.kit.CoordAddEntry
+com.loudsight.syn.plugin.kit.CoordAddItem
+com.loudsight.syn.plugin.kit.CoordCloseItem
