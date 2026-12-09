@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * {@code abandoned}) and work happened after that was recorded. An idle tree that is landed and clean is removed; any
  * other idle tree (unlanded commits or uncommitted changes) is archived first ({@link WorktreeArchive}) and removed only
  * once the archive is written and verified. A sandbox whose checkout is gone holds no git work and is removed when idle.
- * Only sandboxes that {@link Worktrees#sandboxes} lists, this repository's own, are to be classified.
+ * Only this repository's own sandboxes ({@link Worktrees#notOwnedReason}) are to be classified.
  */
 public final class WorktreeLifecycle {
 
