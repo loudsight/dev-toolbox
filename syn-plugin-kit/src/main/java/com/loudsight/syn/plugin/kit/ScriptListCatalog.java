@@ -25,7 +25,7 @@ import picocli.CommandLine.Option;
  * description, tier and keywords in code; scripts carry the machine-readable header. {@code --markdown} rewrites the
  * generated index; {@code --check} exits 1 if that file is stale, which {@code syn script-check-conventions} uses.
  * Where the scripts live, the index's path and the text above its table are configuration (see {@link ScriptLibrary}
- * and {@link CatalogIndex}): {@code catalog.script-dirs}, {@code catalog.script-exempt}, {@code catalog.index} and
+ * and {@link CatalogIndex}): {@code catalog.script-dirs}, {@code catalog.script-exempt}, {@code catalog.index}, {@code catalog.exclude} (commands left out of the table) and
  * {@code catalog.header-file}.
  */
 @Command(name = "script-list-catalog", mixinStandardHelpOptions = true,
