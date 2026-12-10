@@ -1,0 +1,2 @@
+{"type":"user","timestamp":"2026-11-10T14:00:00.000Z","isSidechain":true,"message":{"role":"user","content":"SECRET-PROMPT haiku"}}
+{"type":"assistant","timestamp":"2026-11-10T14:00:05.000Z","isSidechain":true,"message":{"id":"h1","model":"claude-haiku-5-5","usage":{"input_tokens":200,"output_tokens":20,"cache_read_input_tokens":1000,"cache_creation_input_tokens":100},"content":[{"type":"text","text":"status: done"}]}}
