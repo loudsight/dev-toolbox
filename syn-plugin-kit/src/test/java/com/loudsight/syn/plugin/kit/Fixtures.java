@@ -28,11 +28,21 @@ final class Fixtures {
 
     /** Parses {@code args} into {@code command} with picocli, then runs it against {@code root}, as the head would. */
     static Result run(SynCommand command, Path root, List<CommandDescriptor> commands, boolean dryRun, String... args) throws Exception {
+        return run(command, root, commands, dryRun, false, args);
+    }
+
+    /** As {@link #run(SynCommand, Path, String...)} with syn's global {@code --json} flag set. */
+    static Result runJson(SynCommand command, Path root, String... args) throws Exception {
+        return run(command, root, List.of(), false, true, args);
+    }
+
+    private static Result run(SynCommand command, Path root, List<CommandDescriptor> commands, boolean dryRun,
+            boolean json, String... args) throws Exception {
         new CommandLine(command).parseArgs(args);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        SynContext context = new SynContext(root, false, dryRun,
-                new ConsoleOutput(false, new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(err, true, StandardCharsets.UTF_8)),
+        SynContext context = new SynContext(root, json, dryRun,
+                new ConsoleOutput(json, new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(err, true, StandardCharsets.UTF_8)),
                 () -> commands);
         int exit;
         try {
