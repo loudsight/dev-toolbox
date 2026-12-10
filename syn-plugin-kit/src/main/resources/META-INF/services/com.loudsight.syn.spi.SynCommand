@@ -25,3 +25,4 @@ com.loudsight.syn.plugin.kit.CoordCloseItem
 com.loudsight.syn.plugin.kit.CoordCloseRow
 com.loudsight.syn.plugin.kit.CoordLandRow
 com.loudsight.syn.plugin.kit.CoordRoundEnd
+com.loudsight.syn.plugin.kit.CoordReviewPrevious
