@@ -75,4 +75,18 @@ class CatalogIndexTest {
         assertEquals(List.of("hooks/pre-commit.sh", "scripts/tool.sh"), configured.catalogFiles());
         assertEquals(List.of("scripts", "hooks"), configured.dirs());
     }
+
+    @Test
+    void excludedCommandsAreLeftOutOfTheCatalogAndDoNotMakeItStale(@TempDir Path root) throws IOException {
+        List<CommandDescriptor> two = List.of(COMMANDS.get(0),
+                new CommandDescriptor("c-d", "c", "read-only", "other thing", List.of("other"), "builtin"));
+        write(root.resolve(".syn/config.properties"), "catalog.exclude=c-d, not-there\n");
+
+        String index = CatalogIndex.markdown(root, two);
+
+        assertTrue(index.contains("`syn a-b`"), index);
+        assertFalse(index.contains("c-d"), index);
+        write(root.resolve("scripts/INDEX.md"), index);
+        assertTrue(CatalogIndex.isCurrent(root, two));
+    }
 }
