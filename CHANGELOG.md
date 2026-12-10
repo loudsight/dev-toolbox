@@ -1,0 +1,31 @@
+# Changelog
+
+Per-release changes that need action in a repository using syn or the ai-dev-kit. How to upgrade: the README section
+"Upgrading a repository to a newer ai-dev-kit / syn release".
+
+## 0.0.5
+
+syn 0.0.5 (tag v0.0.5; dev-toolbox PRs #23 and #24; ai-dev-kit PR #12 "Adopt syn 0.0.5", merge commit 28ef3ae).
+
+- **New commands.** `worktree-create`, `worktree-remove`, `worktree-land`, `worktree-sweep`, `worktree-env`, and the `coord-*`
+  coordinator commands (`coord-add-entry`, `coord-add-item`, `coord-check-plan`, `coord-close-item`, `coord-close-row`,
+  `coord-get-entry`, `coord-land-row`, `coord-log-decision`, `coord-next`, `coord-plan-show`, `coord-review-previous`,
+  `coord-round-end`).
+- **Kit hooks replace hand-run git steps.** `.claude/settings.json` has `WorktreeCreate` and `WorktreeRemove` hooks; trees are
+  landed with `worktree-land` and cleaned with `worktree-sweep` instead of `git rebase` plus `git merge --ff-only` by hand. The kit
+  sets `worktree.branch` in `.syn/config.properties` (the library default is `master`; the kit uses `main`).
+- **The manual link step for `kb` in trees is gone** from the kit's docs: `kb` is its own repository beside the project, reached by a
+  committed link (`docs/LAYOUT.md`), and the hook makes the trees.
+- **Handover skill:** the deploy-lock, container and run-id items were removed; it no longer pushes unless asked.
+- **Coordinator skill, its `prompts.md` and `task-table.md`, and the plan template** were rewritten around `coord-*`; the template
+  parses under `coord-check-plan`.
+- **Launcher** (`tools/syn/syn`): rebuilds the cache when `pom.xml` is newer than it (one more line, so the kit's
+  `scripts/legacy-scripts.tsv` was raised from 124 to 125 lines with a dated reason).
+- **`kb-check-links`** skips `.syn-cache/`. The kit sets `kb.exclude=/scripts/INDEX\\.md` because the generated index quotes a
+  default plan path.
+- **Settings to expect:** `conventions.purpose-max=140`. The default limit is 130 and the shipped purposes of `worktree-land`
+  (136 characters) and `coord-land-row` (137) exceed it, so `script-check-conventions` complains without it.
+- **`scripts/INDEX.md`** lists every command, including the `publish-check-working-hours` and `publish-edit-holidays` schedule
+  commands. 0.0.5 has no setting to leave commands out of it; regenerate with `script-list-catalog --markdown`.
+- **Unproven:** that Claude Code fires `WorktreeRemove` itself, in particular under `claude -p`. Check `git worktree list` after a
+  round and run `worktree-sweep` if trees linger.
