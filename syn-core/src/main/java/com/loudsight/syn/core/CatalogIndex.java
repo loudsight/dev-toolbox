@@ -16,6 +16,8 @@ import java.util.Objects;
  * The generated catalog of a repo's scripts and syn commands (by default {@code scripts/INDEX.md}). Shared by the command
  * that writes it and the one that checks it is current. The text above the table is {@code catalog.header-file} in
  * {@code .syn/config.properties} when set, else a short generic one; the table is always generated.
+ * Commands named in {@code catalog.exclude} (comma list) are left out of the table, by both the writer and the check; the
+ * commands still run, they are only not advertised.
  */
 public final class CatalogIndex {
 
@@ -52,7 +54,11 @@ public final class CatalogIndex {
                     header.getOrDefault("purpose", "").replace("|", "\\|"),
                     header.getOrDefault("keywords", "").replace("|", "\\|")));
         }
+        List<String> excluded = SynConfig.load(root).list("catalog.exclude");
         for (CommandDescriptor command : commands) {
+            if (excluded.contains(command.name())) {
+                continue;
+            }
             out.append(String.format(Locale.ROOT, "| `syn %s` | %s | %s | %s |%n", command.name(), command.tier(),
                     command.purpose().replace("|", "\\|"), String.join(", ", command.keywords()).replace("|", "\\|")));
         }
