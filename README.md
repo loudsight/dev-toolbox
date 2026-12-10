@@ -49,4 +49,38 @@ Claude Code hooks, in `.claude/settings.json` (the name comes from the hook's JS
 }}
 ```
 
+## Upgrading a repository to a newer ai-dev-kit / syn release
+
+For a repository that already uses an earlier [ai-dev-kit](https://github.com/loudsight/ai-dev-kit) (or the launcher above) and may
+have edited kit files. It needs only public GitHub and Maven Central. What each release changed is in [`CHANGELOG.md`](CHANGELOG.md);
+the kit's own changes are its merged pull requests and tags. Read both before merging.
+
+1. **Save your local modifications first.** `git status`, then find the kit commit or tag you started from and run
+   `git diff <start> -- AGENTS.md CLAUDE.md .claude .syn kb/skills docs scripts tools/syn` and `git log --oneline <start>..HEAD` over
+   the same paths. Keep them: `git branch kit-local-backup` (committing or stashing first) and `git diff <start> > ../kit-local.patch`.
+2. **Fetch the release.** `git remote add kit https://github.com/loudsight/ai-dev-kit.git` (once), `git fetch kit --tags`, and work
+   on a short-lived branch. If you copied files rather than cloned, compare per file with `git diff <start> kit/master -- <path>`.
+3. **Decide per file**, by `git checkout kit/master -- <path>` (take the kit's), keeping yours, or `git merge-file` /
+   `git cherry-pick -n` (merge by hand). The files that conflict most:
+   - the launcher `tools/syn/syn` and `tools/syn/pom.xml`: take the kit's, then re-apply only a change you can justify;
+   - `.claude/settings.json`: merge by hand, keeping your hooks and adding the kit's new ones, as valid JSON;
+   - `.syn/config.properties`: merge by hand, keeping your keys and adding the new ones;
+   - `scripts/legacy-scripts.tsv`: merge by hand and recount; the ceiling may only fall, so a rise needs a dated reason line;
+   - skills under `kb/skills` and the `docs/` pages: take the kit's, then re-apply local wording; keep your own plan and handover files;
+   - `scripts/INDEX.md`: never merge, regenerate it with `tools/syn/syn script-list-catalog --markdown`. This release series has no
+     setting to leave individual commands out of it; check `CHANGELOG.md` for when that changes.
+   - `AGENTS.md`: keep yours, copy over only rules you want.
+4. **Bump syn.** The version is `<syn.version>` in `tools/syn/pom.xml` (and the CI workflow's `SYN_VERSION`, if you copied it). Confirm
+   the release is on Maven Central (for example `com/loudsight/syn-plugin-kit/<version>/syn-plugin-kit-<version>.pom`), then
+   `rm -rf tools/syn/.syn-cache && tools/syn/syn catalog`. Needs Java 25, Maven and network access.
+5. **Verify**, quoting each result: `tools/syn/syn --list-plugins`, `kb-check-links`, `script-check-conventions`,
+   `script-check-ceiling`, and `coord-check-plan <plan>` if you use the coordinator. If the conventions check names a setting
+   (a limit, a path), read the command's `--help` and the changelog before changing it.
+6. **Confirm the hooks.** With the `WorktreeCreate` and `WorktreeRemove` hooks above in place, start a subagent with
+   `isolation: "worktree"`, have it commit something small, check `git worktree list`, and land it with `syn worktree-land`.
+   That Claude Code fires `WorktreeRemove` itself (and in `claude -p`) is unproven: after a round check `git worktree list`, and if
+   trees linger run `syn worktree-sweep`.
+7. **Roll back** by abandoning the branch, `rm -rf tools/syn/.syn-cache` and re-running `tools/syn/syn catalog` on the old pin;
+   your edits are in `kit-local-backup` and the patch.
+
 Java 25. Build: `mvn verify`.
