@@ -25,7 +25,7 @@ syn 0.0.5 (tag v0.0.5; dev-toolbox PRs #23 and #24; ai-dev-kit PR #12 "Adopt syn
   default plan path.
 - **Settings to expect:** `conventions.purpose-max=140`. The default limit is 130 and the shipped purposes of `worktree-land`
   (136 characters) and `coord-land-row` (137) exceed it, so `script-check-conventions` complains without it.
-- **`scripts/INDEX.md`** lists every command, including the `publish-check-working-hours` and `publish-edit-holidays` schedule
-  commands. 0.0.5 has no setting to leave commands out of it; regenerate with `script-list-catalog --markdown`.
+- **`scripts/INDEX.md`** lists every command, including commands a plugin adds on top of the kit.
+  0.0.5 has no setting to leave commands out of it; regenerate with `script-list-catalog --markdown`.
 - **Unproven:** that Claude Code fires `WorktreeRemove` itself, in particular under `claude -p`. Check `git worktree list` after a
   round and run `worktree-sweep` if trees linger.
