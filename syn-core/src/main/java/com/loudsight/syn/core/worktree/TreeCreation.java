@@ -8,6 +8,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +64,7 @@ public final class TreeCreation {
                 linkIntoSandbox(main, sandbox, settings.sandboxLinks());
                 linkIntoTree(context, main, tree, settings.links());
                 writeMavenConfig(context, sandbox, tree);
+                seedSynCache(main, tree);
                 exclude(main, settings.links());
                 WorktreeRegistry.put(Worktrees.parent(sandbox), WorktreeRegistry.Entry.fresh(safe, tree, Worktrees.git(tree, "rev-parse", "HEAD")));
             });
@@ -145,6 +147,32 @@ public final class TreeCreation {
             Files.createSymbolicLink(target, source.toRealPath());
         } else {
             context.out().errorln("worktree-create: " + link + " dangles in the tree (points to " + target + "), left as it is");
+        }
+    }
+
+    /**
+     * Gives the tree the main tree's built syn ({@code .syn-cache/lib} and {@code plugins}, never the {@code stamp}). The
+     * launcher alone builds only the head, and the hooks run with {@code SYN_NO_SELF_UPDATE=1}, so a fresh tree would
+     * know only {@code catalog}. Without the stamp the first ordinary {@code syn} run still rebuilds from the tree's own
+     * sources. Nothing is done unless the main tree has both parts.
+     */
+    private static void seedSynCache(Path main, Path tree) throws IOException {
+        Path source = main.resolve(".syn-cache");
+        Path target = tree.resolve(".syn-cache");
+        if (!Files.isDirectory(source.resolve("lib")) || !Files.isDirectory(source.resolve("plugins")) || Worktrees.exists(target)) {
+            return;
+        }
+        for (String part : List.of("lib", "plugins")) {
+            try (Stream<Path> files = Files.walk(source.resolve(part))) {
+                for (Path file : files.toList()) {
+                    Path to = target.resolve(source.relativize(file).toString());
+                    if (Files.isDirectory(file)) {
+                        Files.createDirectories(to);
+                    } else {
+                        Files.copy(file, to, StandardCopyOption.COPY_ATTRIBUTES);
+                    }
+                }
+            }
         }
     }
 
