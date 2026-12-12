@@ -59,6 +59,31 @@ class TreeOperationsTest {
     }
 
     @Test
+    void createSeedsTheTreesSynCacheWithTheMainTreesHeadAndPluginsButNoStamp() throws IOException {
+        Path cache = Files.createDirectories(main.resolve(".syn-cache"));
+        Files.createDirectories(cache.resolve("lib"));
+        Files.writeString(cache.resolve("lib/syn-cli.jar"), "head");
+        Files.createDirectories(cache.resolve("plugins/kit"));
+        Files.writeString(cache.resolve("plugins/kit/kit.jar"), "plugin");
+        Files.writeString(cache.resolve("stamp"), "hash\n");
+
+        Path tree = fixture.newTree(main, "seeded");
+
+        assertEquals("head", Files.readString(tree.resolve(".syn-cache/lib/syn-cli.jar")));
+        assertEquals("plugin", Files.readString(tree.resolve(".syn-cache/plugins/kit/kit.jar")));
+        assertFalse(Files.exists(tree.resolve(".syn-cache/stamp")), "a stamp would vouch for sources the cache was not built from");
+    }
+
+    @Test
+    void createLeavesTheSynCacheAloneWhenTheMainTreeHasNoPlugins() throws IOException {
+        Files.createDirectories(main.resolve(".syn-cache/lib"));
+
+        Path tree = fixture.newTree(main, "unseeded");
+
+        assertFalse(Files.exists(tree.resolve(".syn-cache")));
+    }
+
+    @Test
     void createMakesTheConfiguredTreeAndSandboxLinks() throws IOException {
         Files.writeString(Files.createDirectories(fixture.temp.resolve("code/notes")).resolve("n.md"), "n");
         Files.createDirectories(fixture.temp.resolve("code/tools"));
