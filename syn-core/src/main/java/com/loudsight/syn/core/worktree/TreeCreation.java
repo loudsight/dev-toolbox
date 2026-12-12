@@ -1,6 +1,7 @@
 package com.loudsight.syn.core.worktree;
 
 import com.loudsight.scriptkit.Cmd;
+import com.loudsight.syn.core.ContentHasher;
 import com.loudsight.syn.spi.Context;
 import com.loudsight.syn.spi.ExitCodes;
 import java.io.IOException;
@@ -24,6 +25,9 @@ import org.jspecify.annotations.Nullable;
  * the main tree's own, not from the network. A tracked {@code .mvn/maven.config} is never overwritten.
  */
 public final class TreeCreation {
+
+    /** The launcher's list of directories the cached syn is built from (the same one {@code SelfUpdate} hashes). */
+    static final String SOURCES_PROPERTY = "syn.sources";
 
     private TreeCreation() {
     }
@@ -151,10 +155,10 @@ public final class TreeCreation {
     }
 
     /**
-     * Gives the tree the main tree's built syn ({@code .syn-cache/lib} and {@code plugins}, never the {@code stamp}). The
-     * launcher alone builds only the head, and the hooks run with {@code SYN_NO_SELF_UPDATE=1}, so a fresh tree would
-     * know only {@code catalog}. Without the stamp the first ordinary {@code syn} run still rebuilds from the tree's own
-     * sources. Nothing is done unless the main tree has both parts.
+     * Gives the tree the main tree's built syn ({@code .syn-cache/lib} and {@code plugins}, and the {@code stamp} only when it
+     * holds for the tree's sources, see {@link #stampWhenSourcesMatch}). The launcher alone builds only the head, and the
+     * hooks run with {@code SYN_NO_SELF_UPDATE=1}, so a fresh tree would know only {@code catalog}. Without the stamp the
+     * first ordinary {@code syn} run rebuilds from the tree's own sources. Nothing is done unless the main tree has both parts.
      */
     private static void seedSynCache(Path main, Path tree) throws IOException {
         Path source = main.resolve(".syn-cache");
@@ -174,6 +178,26 @@ public final class TreeCreation {
                 }
             }
         }
+        stampWhenSourcesMatch(source.resolve("stamp"), target.resolve("stamp"), tree);
+    }
+
+    /**
+     * Copies the main tree's stamp only when it vouches for the tree's own sources. The stamp is the {@link ContentHasher}
+     * hash of the launcher's source directories (relative paths and bytes, no absolute paths or mtimes), so it holds in any
+     * tree whose sources hash to it. When the launcher's source list is unknown, or the tree differs, no stamp is written
+     * and the first ordinary run rebuilds from the tree's sources.
+     */
+    private static void stampWhenSourcesMatch(Path mainStamp, Path treeStamp, Path tree) throws IOException {
+        String sources = System.getProperty(SOURCES_PROPERTY);
+        if (sources == null || !Files.isRegularFile(mainStamp)) {
+            return;
+        }
+        List<String> directories = Stream.of(sources.split(",", -1)).map(String::trim).filter(directory -> !directory.isEmpty()).toList();
+        String recorded = Files.readString(mainStamp, StandardCharsets.UTF_8).strip();
+        if (directories.isEmpty() || !new ContentHasher(tree).hashModules(directories).filter(recorded::equals).isPresent()) {
+            return;
+        }
+        Files.writeString(treeStamp, recorded + System.lineSeparator(), StandardCharsets.UTF_8);
     }
 
     /** Skips a tracked {@code .mvn/maven.config}: overwriting it would leave the new tree dirty. */

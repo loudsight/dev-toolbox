@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.loudsight.syn.core.ContentHasher;
 import com.loudsight.syn.core.worktree.WorktreeFixture.Result;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -72,6 +73,54 @@ class TreeOperationsTest {
         assertEquals("head", Files.readString(tree.resolve(".syn-cache/lib/syn-cli.jar")));
         assertEquals("plugin", Files.readString(tree.resolve(".syn-cache/plugins/kit/kit.jar")));
         assertFalse(Files.exists(tree.resolve(".syn-cache/stamp")), "a stamp would vouch for sources the cache was not built from");
+    }
+
+    private Path freshMainCache(String stamp) throws IOException {
+        Path cache = Files.createDirectories(main.resolve(".syn-cache"));
+        Files.createDirectories(cache.resolve("lib"));
+        Files.writeString(cache.resolve("lib/syn-cli.jar"), "head");
+        Files.createDirectories(cache.resolve("plugins/kit"));
+        Files.writeString(cache.resolve("plugins/kit/kit.jar"), "plugin");
+        Files.writeString(cache.resolve("stamp"), stamp + "\n");
+        return cache;
+    }
+
+    private Path treeWithSources(String name) {
+        String before = System.getProperty(TreeCreation.SOURCES_PROPERTY);
+        System.setProperty(TreeCreation.SOURCES_PROPERTY, "lib");
+        try {
+            return fixture.newTree(main, name);
+        } finally {
+            if (before == null) {
+                System.clearProperty(TreeCreation.SOURCES_PROPERTY);
+            } else {
+                System.setProperty(TreeCreation.SOURCES_PROPERTY, before);
+            }
+        }
+    }
+
+    @Test
+    void createStampsTheSeededCacheWhenTheTreesSourcesHashToTheMainStamp() throws IOException {
+        String hash = new ContentHasher(main).hashModules(List.of("lib")).orElseThrow();
+        freshMainCache(hash);
+
+        Path tree = treeWithSources("fresh");
+
+        assertEquals(hash + System.lineSeparator(), Files.readString(tree.resolve(".syn-cache/stamp")));
+        assertEquals(hash, new ContentHasher(tree).hashModules(List.of("lib")).orElseThrow());
+    }
+
+    @Test
+    void createDoesNotStampTheSeededCacheWhenTheTreesSourcesDifferFromTheMainStamp() throws IOException {
+        String stale = new ContentHasher(main).hashModules(List.of("lib")).orElseThrow();
+        freshMainCache(stale);
+        commitFile(main.resolve("lib"), "lib.txt", "changed");
+        git(main, "commit", "-q", "-am", "bump lib");
+
+        Path tree = treeWithSources("stale");
+
+        assertTrue(Files.exists(tree.resolve(".syn-cache/lib/syn-cli.jar")));
+        assertFalse(Files.exists(tree.resolve(".syn-cache/stamp")), "the cache was built from other sources than the tree's");
     }
 
     @Test
