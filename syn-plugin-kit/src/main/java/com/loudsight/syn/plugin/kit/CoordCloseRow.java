@@ -544,7 +544,7 @@ public final class CoordCloseRow implements SynCommand {
     private List<String> keepReasons(Path main, Path sandbox, Path treeDir) {
         List<String> reasons = new ArrayList<>();
         String treeHead = head(treeDir);
-        if (treeHead == null || !onMaster(main, treeHead)) {
+        if (treeHead == null || !onMaster(main, treeHead) || !TreeRemoval.libraryProblems(main, sandbox).isEmpty()) {
             reasons.add("UNLANDED");
         }
         int dirty = git.run(treeDir, "status", "--porcelain").lines().size();

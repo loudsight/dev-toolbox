@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -23,6 +24,10 @@ import org.jspecify.annotations.Nullable;
  * configured links ({@link WorktreeSettings#links()}, {@link WorktreeSettings#sandboxLinks()}), plus
  * {@code .syn-session} (id, owning repository, port offset and compose project for tests). Submodules are cloned from
  * the main tree's own, not from the network. A tracked {@code .mvn/maven.config} is never overwritten.
+ *
+ * <p>In the {@link WorktreeLayout#REPOS} layout the application tree is {@code <sandbox>/repos/<repo>} and each library of
+ * the manifest (all, or those asked for) gets a detached git worktree of its clone beside it, at the pinned commit, sharing
+ * the sandbox's Maven repo.
  */
 public final class TreeCreation {
 
@@ -37,6 +42,14 @@ public final class TreeCreation {
      * whose sandbox is not proven to be this repository's. Prints the tree's path, and nothing else, on stdout.
      */
     public static int create(Context context, String name, @Nullable String base) {
+        return create(context, name, base, List.of());
+    }
+
+    /**
+     * As {@link #create(Context, String, String)}, with only the named libraries ({@code repos} layout; empty: every one
+     * the manifest pins). Refuses a name the manifest does not have, and any name in the superproject layout.
+     */
+    public static int create(Context context, String name, @Nullable String base, List<String> repos) {
         String safe = name.replaceAll("[^A-Za-z0-9._-]", "-").replaceFirst("^[.-]+", "x");
         Path main = Worktrees.mainTree(context);
         WorktreeSettings settings = WorktreeSettings.load(main);
@@ -53,6 +66,16 @@ public final class TreeCreation {
             context.out().println(tree.toString());
             return ExitCodes.OK;
         }
+        Map<String, String> pins = settings.layout() == WorktreeLayout.REPOS ? RepoManifest.at(main, start, settings.manifest()) : Map.of();
+        String badRepos = reposProblem(settings, start, pins, repos);
+        if (badRepos != null) {
+            context.out().errorln("worktree-create: REFUSED, " + badRepos);
+            return ExitCodes.FAILURE;
+        }
+        Map<String, String> selected = new LinkedHashMap<>(pins);
+        if (!repos.isEmpty()) {
+            selected.keySet().retainAll(repos);
+        }
         if (context.dryRun()) {
             context.out().errorln("would create " + tree + " detached at " + start + " with " + sandbox.resolve("m2"));
             context.out().println(tree.toString());
@@ -63,10 +86,15 @@ public final class TreeCreation {
                 Files.createDirectories(sandbox);
                 // First, so that a sandbox left by a failed step below still names its owner.
                 Files.writeString(sandbox.resolve(Worktrees.SESSION_FILE), Worktrees.sessionText(safe, sandbox, main), StandardCharsets.UTF_8);
+                Files.createDirectories(Worktrees.parent(tree));
                 Worktrees.git(main, "worktree", "add", "--detach", tree.toString(), start);
-                addSubmodules(main, tree, context);
+                if (settings.layout() == WorktreeLayout.REPOS) {
+                    addLibraries(context, main, sandbox, tree, selected);
+                } else {
+                    addSubmodules(main, tree, context);
+                }
                 linkIntoSandbox(main, sandbox, settings.sandboxLinks());
-                linkIntoTree(context, main, tree, settings.links());
+                linkIntoTree(context, main, sandbox, tree, settings.links());
                 writeMavenConfig(context, sandbox, tree);
                 seedSynCache(main, tree);
                 exclude(main, settings.links());
@@ -77,6 +105,36 @@ public final class TreeCreation {
         }
         context.out().println(tree.toString());
         return ExitCodes.OK;
+    }
+
+    private static @Nullable String reposProblem(WorktreeSettings settings, String start, Map<String, String> pins, List<String> repos) {
+        if (settings.layout() != WorktreeLayout.REPOS) {
+            return repos.isEmpty() ? null : "--repos needs " + WorktreeLayout.KEY + "=repos";
+        }
+        if (pins.isEmpty()) {
+            return start + " has no library rows in " + settings.manifest();
+        }
+        List<String> unknown = RepoManifest.unknown(pins, repos);
+        return unknown.isEmpty() ? null : "not in " + settings.manifest() + ": " + String.join(", ", unknown);
+    }
+
+    /** A detached worktree of each library's clone at its pinned commit, beside the application tree. */
+    private static void addLibraries(Context context, Path main, Path sandbox, Path tree, Map<String, String> pins) throws IOException {
+        for (Map.Entry<String, String> pin : pins.entrySet()) {
+            LibraryTree library = LibraryTree.of(main, pin.getKey(), tree.resolveSibling(pin.getKey()));
+            if (!Files.exists(library.main().resolve(".git"))) {
+                context.out().errorln("worktree-create: " + library.name() + " is not cloned beside the main tree, left out");
+                continue;
+            }
+            Cmd.Result added = Cmd.of("git", "-C", library.main().toString(), "worktree", "add", "--detach", library.tree().toString(),
+                    pin.getValue()).mergeErr().capture();
+            if (!added.ok()) {
+                throw new IllegalStateException(library.name() + " would not check out at " + pin.getValue() + " (is that commit in "
+                        + library.main() + "?): " + added.stdout().strip());
+            }
+            writeMavenConfig(context, sandbox, library.tree());
+            exclude(library.main(), List.of());
+        }
     }
 
     /** Whether something other than an empty directory is already at {@code sandbox}. */
@@ -124,7 +182,7 @@ public final class TreeCreation {
         }
     }
 
-    private static void linkIntoTree(Context context, Path main, Path tree, List<String> links) throws IOException {
+    private static void linkIntoTree(Context context, Path main, Path sandbox, Path tree, List<String> links) throws IOException {
         for (String link : links) {
             Path source = main.resolve(link);
             if (!Files.isDirectory(source)) {
@@ -135,7 +193,7 @@ public final class TreeCreation {
                 Files.createDirectories(Worktrees.parent(at));
                 Files.createSymbolicLink(at, source.toRealPath());
             } else if (Files.isSymbolicLink(at) && !Files.exists(at)) {
-                completeLink(context, tree, link, source);
+                completeLink(context, sandbox, tree, link, source);
             }
         }
     }
@@ -144,10 +202,10 @@ public final class TreeCreation {
      * Gives a committed relative link that dangles in the tree ({@code kb -> ../kb}) its target, when that lies directly in
      * the sandbox. Nothing is written anywhere else.
      */
-    private static void completeLink(Context context, Path tree, String link, Path source) throws IOException {
+    private static void completeLink(Context context, Path sandbox, Path tree, String link, Path source) throws IOException {
         Path at = tree.resolve(link);
         Path target = Worktrees.parent(at).resolve(Files.readSymbolicLink(at)).normalize();
-        if (Worktrees.parent(tree).equals(target.getParent()) && !Worktrees.exists(target)) {
+        if (sandbox.equals(target.getParent()) && !Worktrees.exists(target)) {
             Files.createSymbolicLink(target, source.toRealPath());
         } else {
             context.out().errorln("worktree-create: " + link + " dangles in the tree (points to " + target + "), left as it is");

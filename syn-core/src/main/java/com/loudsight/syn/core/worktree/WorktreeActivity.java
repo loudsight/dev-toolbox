@@ -36,15 +36,25 @@ public final class WorktreeActivity {
 
     /** The activity of {@code tree} in {@code sandbox}, whose {@code git status --porcelain} lines are {@code changes}. */
     public static Activity of(Path sandbox, Path tree, List<String> changes, Map<String, Instant> transcripts) {
+        return of(sandbox, tree, changes, transcripts, List.of());
+    }
+
+    /** As {@link #of(Path, Path, List, Map)}, counting the HEAD reflogs of the library checkouts beside the tree too. */
+    static Activity of(Path sandbox, Path tree, List<String> changes, Map<String, Instant> transcripts, List<Path> libraries) {
         Instant work = transcripts.getOrDefault(String.valueOf(sandbox.getFileName()), Instant.EPOCH);
-        String gitDir = Cmd.of("git", "-C", tree.toString(), "rev-parse", "--absolute-git-dir").discardErr().capture().stdout().strip();
-        if (!gitDir.isEmpty()) {
-            work = newer(work, modified(Path.of(gitDir, "logs", "HEAD")));
+        work = newer(work, headMoved(tree));
+        for (Path library : libraries) {
+            work = newer(work, headMoved(library));
         }
         for (String line : changes) {
             work = newer(work, modified(tree.resolve(changedPath(line))));
         }
-        return new Activity(Worktrees.hasOpenSession(tree), work, created(sandbox));
+        return new Activity(Worktrees.hasOpenSession(libraries.isEmpty() ? tree : sandbox), work, created(sandbox));
+    }
+
+    private static Instant headMoved(Path checkout) {
+        String gitDir = Cmd.of("git", "-C", checkout.toString(), "rev-parse", "--absolute-git-dir").discardErr().capture().stdout().strip();
+        return gitDir.isEmpty() ? Instant.EPOCH : modified(Path.of(gitDir, "logs", "HEAD"));
     }
 
     /** The {@code .syn-session} creation time, else the sandbox directory's mtime. */

@@ -1,7 +1,9 @@
 package com.loudsight.syn.cli;
 
+import com.loudsight.syn.core.GenericHostSync;
 import com.loudsight.syn.core.RemoteExec;
 import com.loudsight.syn.core.SynConfig;
+import com.loudsight.syn.core.worktree.WorktreeLayout;
 import com.loudsight.syn.spi.HostSync;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,7 +42,8 @@ record HostSyncChoice(HostSync hostSync, String origin, List<String> problems, O
                         + (candidates.isEmpty() ? "none" : String.join(", ", candidates.stream().map(PluginConflicts.Candidate::origin).toList()))
                         + "); install it or remove the key, a remote run will not use the default instead");
         if (resolution.kept().isEmpty()) {
-            return new HostSyncChoice(RemoteExec.DEFAULT_HOST_SYNC, DEFAULT_ORIGIN, problems, refusal);
+            HostSync builtIn = WorktreeLayout.of(config) == WorktreeLayout.REPOS ? GenericHostSync.of(config) : RemoteExec.DEFAULT_HOST_SYNC;
+            return new HostSyncChoice(builtIn, DEFAULT_ORIGIN, problems, refusal);
         }
         PluginConflicts.Candidate<HostSync> kept = resolution.kept().get(0);
         return new HostSyncChoice(kept.item(), kept.origin(), problems, refusal);
