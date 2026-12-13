@@ -29,7 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Where the parallel-work trees live and which of them belong to this repository. A tree is
- * {@code <root>/<name>/<tree-name>}; its sandbox {@code <root>/<name>} records its owner in {@code .syn-session}.
+ * {@code <root>/<name>/<tree-name>} (the tree name is {@code repos/<repo>} in the {@link WorktreeLayout#REPOS} layout); its sandbox {@code <root>/<name>} records its owner in {@code .syn-session}.
  * Several repositories may share one root, so a sandbox of another repository is never this repository's to touch.
  */
 public final class Worktrees {
@@ -49,9 +49,14 @@ public final class Worktrees {
         return ".git".equals(String.valueOf(gitDir.getFileName())) && parent != null ? parent : gitDir;
     }
 
-    /** {@code worktree.root} of {@code .syn/config.properties}, default {@code wt} beside the main tree. */
+    /**
+     * {@code worktree.root} of {@code .syn/config.properties}, default {@code wt} beside the main tree (beside its
+     * {@code repos/} directory in the repos layout).
+     */
     public static Path root(Path main) {
-        return SynConfig.load(main).path(ROOT_KEY).orElseGet(() -> main.resolve("..").resolve("wt").normalize());
+        SynConfig config = SynConfig.load(main);
+        String up = WorktreeLayout.of(config) == WorktreeLayout.REPOS ? "../.." : "..";
+        return config.path(ROOT_KEY).orElseGet(() -> main.resolve(up).resolve("wt").normalize());
     }
 
     /** A hook's JSON payload from {@code stdin}, reduced to one string field. */
@@ -103,7 +108,9 @@ public final class Worktrees {
 
     /**
      * Why {@code sandbox} is not this repository's to touch, or null when it is proven to be. A session naming another
-     * repository ({@code repo=}) or a checkout of another repository anywhere directly in the sandbox rules it out.
+     * repository ({@code repo=}) or a checkout of another repository anywhere directly in the sandbox (or, in the repos
+     * layout, a {@code repos/<library>} checkout that is not of that library's clone) rules it out, as does a tree of
+     * the other layout, whose libraries this layout would not see.
      * Otherwise the proof is the git directory of the checkout {@code treeName}, or, when that checkout is gone, the
      * recorded {@code repo=} or the main tree's worktree list (sessions made before the owner was recorded).
      */
@@ -113,20 +120,48 @@ public final class Worktrees {
             return "belongs to another repository (" + repo.get() + ")";
         }
         Path ownGitDir = commonGitDir(main).orElseThrow(() -> new IllegalStateException(main + " is not a git repository"));
-        for (Path child : directories(sandbox)) {
-            if (exists(child.resolve(".git"))) {
-                Optional<Path> gitDir = commonGitDir(child);
-                if (gitDir.isEmpty()) {
-                    return "ownership cannot be proven (git cannot read " + child + ")";
-                }
-                if (!samePath(gitDir.get(), ownGitDir)) {
-                    return "belongs to another repository (" + child + " uses " + gitDir.get() + ")";
-                }
-            }
+        String foreign = foreignCheckout(main, sandbox, treeName, ownGitDir);
+        if (foreign != null) {
+            return foreign;
         }
         Path tree = sandbox.resolve(treeName);
         boolean proven = exists(tree) ? exists(tree.resolve(".git")) : repo.isPresent() || listsWorktree(main, sandbox, treeName);
         return proven ? null : "ownership cannot be proven (no checkout of this repository and no record of it)";
+    }
+
+    /** Why some checkout in the sandbox rules it out, or null. */
+    private static @Nullable String foreignCheckout(Path main, Path sandbox, String treeName, Path ownGitDir) {
+        String app = String.valueOf(main.getFileName());
+        boolean repos = Path.of(treeName).getNameCount() > 1;
+        Path otherLayout = repos ? sandbox.resolve(app) : sandbox.resolve(WorktreeLayout.REPOS_DIR).resolve(app);
+        if (exists(otherLayout.resolve(".git")) && commonGitDir(otherLayout).filter(dir -> samePath(dir, ownGitDir)).isPresent()) {
+            return "holds a tree of the other layout (" + otherLayout + "); set " + WorktreeLayout.KEY + " to match";
+        }
+        for (Path child : directories(sandbox)) {
+            String reason = foreign(child, ownGitDir);
+            if (reason != null) {
+                return reason;
+            }
+        }
+        for (LibraryTree library : LibraryTree.in(main, sandbox, treeName)) {
+            String reason = foreign(library.tree(), commonGitDir(library.main()).orElse(ownGitDir));
+            if (reason != null) {
+                return reason;
+            }
+        }
+        return null;
+    }
+
+    /** Why {@code child}, when it is a checkout, is not one of the repository whose git directory is {@code expected}. */
+    private static @Nullable String foreign(Path child, Path expected) {
+        if (!exists(child.resolve(".git"))) {
+            return null;
+        }
+        Optional<Path> gitDir = commonGitDir(child);
+        if (gitDir.isEmpty()) {
+            return "ownership cannot be proven (git cannot read " + child + ")";
+        }
+        return samePath(gitDir.get(), expected) ? null : "belongs to another repository (" + child + " uses " + gitDir.get() + ")";
     }
 
     /** The real directories (links not followed) directly in {@code dir}; none when it is not a directory. */

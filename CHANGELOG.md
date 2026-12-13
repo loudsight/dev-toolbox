@@ -3,6 +3,13 @@
 Per-release changes that need action in a repository using syn or the ai-dev-kit. How to upgrade: the README section
 "Upgrading a repository to a newer ai-dev-kit / syn release".
 
+## Unreleased
+
+- **`worktree.layout=repos`** (optional; the default `superproject` behaves as before): the `worktree-*` commands, the
+  coordinator's row close, the remote-run state check and the built-in host sync also cover sibling library clones pinned by
+  `worktree.manifest`. `worktree-create` gained `--repos`. Do not switch the setting back while such trees exist: they are
+  left alone until it matches.
+
 ## 0.0.5
 
 syn 0.0.5 (tag v0.0.5; dev-toolbox PRs #23 and #24; ai-dev-kit PR #12 "Adopt syn 0.0.5", merge commit 28ef3ae).

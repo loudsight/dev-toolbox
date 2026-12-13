@@ -29,6 +29,10 @@ import org.jspecify.annotations.Nullable;
  * tree has uncommitted changes in a file the landing touches (its other dirty files are left alone). A rebase that
  * conflicts is aborted and reported. Never pushes. A landed tree is recorded {@code landed} in the worktree registry.
  *
+ * <p>In the {@link WorktreeLayout#REPOS} layout the libraries are sibling worktrees instead of submodules: each with new
+ * commits is rebased and the manifest moved to it in the tree ({@link ReposLanding}), then the library clones are
+ * fast-forwarded first and the application last.
+ *
  * <p>Land gate: the caller passes the quoted {@code mvn -o verify} result line, which must pass
  * {@link #claimProblem}, or the reason there is nothing to verify. Either is appended to
  * {@code <worktree.root>/}{@value #CLAIMS_FILE} when the tree lands.
@@ -43,7 +47,19 @@ public final class TreeLanding {
     }
 
     /** The places one landing works on. */
-    private record Landing(Path main, Path root, Path sandbox, Path tree, String branch, String treeName, Claim claim) {
+    private record Landing(Path main, Path root, Path sandbox, String branch, WorktreeSettings settings, Claim claim) {
+
+        String treeName() {
+            return settings.treeName();
+        }
+
+        Path tree() {
+            return sandbox.resolve(treeName());
+        }
+
+        List<LibraryTree> libraries() {
+            return LibraryTree.in(main, sandbox, treeName());
+        }
     }
 
     private TreeLanding() {
@@ -68,7 +84,7 @@ public final class TreeLanding {
         if (claimProblem != null) {
             return refuse(context, claimProblem, List.of());
         }
-        Landing landing = new Landing(main, root, sandbox, sandbox.resolve(settings.treeName()), settings.branch(), settings.treeName(), claim);
+        Landing landing = new Landing(main, root, sandbox, settings.branch(), settings, claim);
         return land(context, landing);
     }
 
@@ -76,7 +92,8 @@ public final class TreeLanding {
         Path main = landing.main();
         Path tree = landing.tree();
         String branch = landing.branch();
-        List<String> dirty = Cmd.of("git", "-C", tree.toString(), "status", "--porcelain").capture().lines();
+        List<String> dirty = new ArrayList<>(Cmd.of("git", "-C", tree.toString(), "status", "--porcelain").capture().lines());
+        landing.libraries().forEach(library -> dirty.addAll(library.changes()));
         if (!dirty.isEmpty()) {
             return refuse(context, "the tree has uncommitted changes (commit or discard them)", dirty);
         }
@@ -91,6 +108,11 @@ public final class TreeLanding {
         if (conflict != null) {
             return refuse(context, conflict, List.of());
         }
+        if (landing.settings().layout() == WorktreeLayout.REPOS) {
+            ReposLanding.Plan plan = ReposLanding.prepare(main, tree, landing.libraries(), branch, landing.settings().manifest());
+            return plan.problem() == null ? fastForward(context, landing, List.of(), plan.fastForward())
+                    : refuse(context, plan.problem(), List.of());
+        }
         List<String> changedSubmodules = new ArrayList<>();
         for (String submodule : Worktrees.submodulePaths(tree)) {
             String pointer = Worktrees.git(tree, "rev-parse", "HEAD:" + submodule);
@@ -102,16 +124,16 @@ public final class TreeLanding {
                 changedSubmodules.add(submodule);
             }
         }
-        return fastForward(context, landing, changedSubmodules);
+        return fastForward(context, landing, changedSubmodules, List.of());
     }
 
-    /** Moves the main tree, submodules first, to the rebased tree. */
-    private static int fastForward(Context context, Landing landing, List<String> changedSubmodules) {
+    /** Moves the main tree, submodules or library clones first, to the rebased tree. */
+    private static int fastForward(Context context, Landing landing, List<String> changedSubmodules, List<LibraryTree> libraries) {
         Path main = landing.main();
         Path tree = landing.tree();
         String branch = landing.branch();
         String head = Worktrees.git(tree, "rev-parse", "HEAD");
-        if (Cmd.of("git", "-C", main.toString(), "merge-base", "--is-ancestor", head, branch).capture().ok()) {
+        if (Cmd.of("git", "-C", main.toString(), "merge-base", "--is-ancestor", head, branch).capture().ok() && libraries.isEmpty()) {
             recordLanded(landing, head);
             context.out().println("worktree-land: nothing to land, " + tree + " is already on " + branch);
             return ExitCodes.OK;
@@ -127,16 +149,27 @@ public final class TreeLanding {
         if (unclean != null) {
             return refuse(context, "the main tree's " + unclean + " is not a clean checkout of " + branch, List.of());
         }
+        for (LibraryTree library : libraries) {
+            if (!cleanOn(library.main(), branch)) {
+                return refuse(context, library.main() + " is not a clean checkout of " + branch, List.of());
+            }
+        }
+        for (LibraryTree library : libraries) {
+            Worktrees.git(library.main(), "merge", "-q", "--ff-only", library.head());
+        }
         for (String submodule : changedSubmodules) {
             Path mainSubmodule = main.resolve(submodule);
             Worktrees.git(mainSubmodule, "fetch", "-q", tree.resolve(submodule).toString(), "HEAD");
             Worktrees.git(mainSubmodule, "merge", "-q", "--ff-only", "FETCH_HEAD");
         }
         Worktrees.git(main, "merge", "-q", "--ff-only", head);
-        checkOutPointers(main, tree);
+        if (landing.settings().layout() == WorktreeLayout.SUPERPROJECT) {
+            checkOutPointers(main, tree);
+        }
         recordLanded(landing, head);
         context.out().println("landed " + head.substring(0, 8) + " on " + branch + " of " + main
-                + (changedSubmodules.isEmpty() ? "" : " (submodules: " + String.join(", ", changedSubmodules) + ")"));
+                + (changedSubmodules.isEmpty() ? "" : " (submodules: " + String.join(", ", changedSubmodules) + ")")
+                + (libraries.isEmpty() ? "" : " (libraries: " + libraries.stream().map(LibraryTree::name).collect(Collectors.joining(", ")) + ")"));
         return ExitCodes.OK;
     }
 
@@ -223,12 +256,15 @@ public final class TreeLanding {
     /** The first of {@code submodules} whose main-tree checkout is not clean and on {@code branch}, or null. */
     private static @Nullable String uncleanSubmodule(Path main, List<String> submodules, String branch) {
         for (String submodule : submodules) {
-            Path mainSubmodule = main.resolve(submodule);
-            if (!onBranch(mainSubmodule, branch) || !Cmd.of("git", "-C", mainSubmodule.toString(), "status", "--porcelain").capture().lines().isEmpty()) {
+            if (!cleanOn(main.resolve(submodule), branch)) {
                 return submodule;
             }
         }
         return null;
+    }
+
+    private static boolean cleanOn(Path repo, String branch) {
+        return onBranch(repo, branch) && Cmd.of("git", "-C", repo.toString(), "status", "--porcelain").capture().lines().isEmpty();
     }
 
     /**

@@ -129,7 +129,8 @@ public final class TreeSweep {
         String name = String.valueOf(sandbox.getFileName());
         Path tree = sandbox.resolve(treeName);
         String head = Worktrees.git(tree, "rev-parse", "HEAD");
-        int dirty = WorktreeArchive.status(tree).size();
+        int dirty = WorktreeArchive.status(tree).size()
+                + LibraryTree.in(main, sandbox, treeName).stream().mapToInt(library -> library.changes().size()).sum();
         if (context.dryRun()) {
             context.out().println("would register " + name + " state=" + state);
             return ExitCodes.OK;
