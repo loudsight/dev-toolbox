@@ -12,6 +12,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Removes a tree made by {@link TreeCreation}: stops the docker containers labelled with its compose project, unregisters
@@ -32,8 +33,14 @@ public final class TreeRemoval {
         WorktreeSettings settings = WorktreeSettings.load(main);
         Path root = Worktrees.root(main);
         Path absolute = given.toAbsolutePath().normalize();
-        Path sandbox = settings.treeName().equals(String.valueOf(absolute.getFileName())) ? Worktrees.parent(absolute) : absolute;
-        if (!root.equals(absolute.equals(sandbox) ? Worktrees.parent(sandbox) : sandbox.getParent())) {
+        Path sandbox = absolute;
+        Path treeName = Path.of(settings.treeName());
+        if (absolute.endsWith(treeName)) {
+            for (int step = 0; step < treeName.getNameCount(); step++) {
+                sandbox = Worktrees.parent(sandbox);
+            }
+        }
+        if (!root.equals(sandbox.getParent())) {
             context.out().errorln("worktree-remove: " + absolute + " is not a tree under " + root);
             return ExitCodes.FAILURE;
         }
@@ -56,7 +63,7 @@ public final class TreeRemoval {
             return true;
         }
         Path tree = sandbox.resolve(settings.treeName());
-        List<String> problems = force || !Files.exists(tree) ? List.of() : problems(main, tree, settings.branch());
+        List<String> problems = force ? List.of() : lost(main, sandbox, settings);
         if (!problems.isEmpty()) {
             context.out().errorln("worktree-remove: REFUSED, " + tree + " has work that would be lost (--force to discard):");
             problems.forEach(problem -> context.out().errorln("  " + problem));
@@ -77,6 +84,7 @@ public final class TreeRemoval {
         stopCompose(sandbox, context);
         try {
             Worktrees.locked(Worktrees.parent(sandbox), () -> {
+                removeLibraries(main, sandbox, treeName);
                 // Only this tree's record, never a blanket prune: git's records prove who owns other missing checkouts.
                 if (Files.exists(tree) || Worktrees.listsWorktree(main, sandbox, treeName)) {
                     Worktrees.git(main, "worktree", "remove", "--force", tree.toString());
@@ -88,6 +96,37 @@ public final class TreeRemoval {
             throw new UncheckedIOException(e);
         }
         context.out().println("removed " + sandbox);
+    }
+
+    /** {@link #problems} of the tree and of each library checkout beside it. */
+    private static List<String> lost(Path main, Path sandbox, WorktreeSettings settings) {
+        Path tree = sandbox.resolve(settings.treeName());
+        List<String> found = new ArrayList<>(Files.exists(tree) ? problems(main, tree, settings.branch()) : List.of());
+        found.addAll(libraryProblems(main, sandbox));
+        return found;
+    }
+
+    /**
+     * Why removing the library checkouts in {@code sandbox} would lose work; always empty in the superproject layout,
+     * where {@link #problems} sees the submodules.
+     */
+    public static List<String> libraryProblems(Path main, Path sandbox) {
+        WorktreeSettings settings = WorktreeSettings.load(main);
+        List<String> found = new ArrayList<>();
+        Map<String, String> pins = RepoManifest.at(main, settings.branch(), settings.manifest());
+        for (LibraryTree library : LibraryTree.in(main, sandbox, settings.treeName())) {
+            library.changes().forEach(line -> found.add("uncommitted: " + line));
+            if (!library.landed(settings.branch(), pins)) {
+                found.add(library.name() + " HEAD is not on its main clone's " + settings.branch() + " (unlanded commits)");
+            }
+        }
+        return found;
+    }
+
+    private static void removeLibraries(Path main, Path sandbox, String treeName) {
+        for (LibraryTree library : LibraryTree.in(main, sandbox, treeName)) {
+            Worktrees.git(library.main(), "worktree", "remove", "--force", library.tree().toString());
+        }
     }
 
     /** Why removing {@code tree} would lose work: uncommitted changes, and a HEAD not on the main tree's {@code branch}. */

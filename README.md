@@ -30,7 +30,9 @@ Claude Code transcript and session checks are specific to Claude Code.
 
 | Setting (`.syn/config.properties`) | Default | Meaning |
 |---|---|---|
-| `worktree.root` | `../wt` beside the repository | where sandboxes go |
+| `worktree.layout` | `superproject` | `superproject`: libraries are submodules; `repos`: the repository and its libraries are sibling clones in `repos/`, and a tree is `<root>/<name>/repos/<repo>` with a git worktree of each library beside it (`worktree-create --repos` narrows them) |
+| `worktree.manifest` | `.syn/repos.tsv` | with `repos`, the tracked pins (`name<TAB>url<TAB>commit`); `worktree-land` fast-forwards the library clones, then commits the new pins and lands the repository. With no `HostSync` plugin, a `--sync` run checks the pinned commits out on the host |
+| `worktree.root` | `../wt` beside the repository (beside `repos/` with `repos`) | where sandboxes go |
 | `worktree.branch` | `master` | the branch trees start at and land on, in the repository and its submodules |
 | `worktree.link` | `kb` | tree-relative paths linked, in each new tree, to the main checkout's real target (a list) |
 | `worktree.sandbox-link.<name>` | none | a link `<name>` in each sandbox, to this path from the main checkout |
