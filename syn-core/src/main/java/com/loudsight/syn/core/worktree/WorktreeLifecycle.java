@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -50,14 +51,19 @@ public final class WorktreeLifecycle {
             WorktreeSettings settings, Instant now) {
         String name = String.valueOf(sandbox.getFileName());
         Path tree = sandbox.resolve(settings.treeName());
+        List<LibraryTree> libraries = LibraryTree.in(main, sandbox, settings.treeName());
+        Map<String, String> pins = libraries.isEmpty() ? Map.of() : RepoManifest.at(main, settings.branch(), settings.manifest());
+        boolean librariesLanded = libraries.stream().allMatch(library -> library.landed(settings.branch(), pins));
+        List<String> libraryChanges = libraries.stream().flatMap(library -> library.changes().stream()).toList();
         if (!Files.isDirectory(tree)) {
-            return orphan(name, sandbox, entry, settings, now);
+            return orphan(name, sandbox, entry, settings, now, librariesLanded && libraryChanges.isEmpty());
         }
         String head = Cmd.of("git", "-C", tree.toString(), "rev-parse", "HEAD").discardErr().capture().stdout().strip();
-        boolean landed = !head.isEmpty()
+        boolean landed = librariesLanded && !head.isEmpty()
                 && Cmd.of("git", "-C", main.toString(), "merge-base", "--is-ancestor", head, settings.branch()).discardErr().capture().ok();
-        List<String> changes = WorktreeArchive.status(tree);
-        WorktreeActivity.Activity activity = WorktreeActivity.of(sandbox, tree, changes, transcripts);
+        List<String> changes = new ArrayList<>(WorktreeArchive.status(tree));
+        changes.addAll(libraryChanges);
+        WorktreeActivity.Activity activity = WorktreeActivity.of(sandbox, tree, changes, transcripts, libraries.stream().map(LibraryTree::tree).toList());
         String active = activeReason(entry, activity, settings.idle(), now);
         Action action = action(active, landed, changes.isEmpty());
         return new Verdict(name, sandbox, state(entry, active, landed), entry != null, landed, changes.size(), head, activity.last(), action,
@@ -95,11 +101,16 @@ public final class WorktreeLifecycle {
         return landed ? "landed" : "done-unlanded";
     }
 
-    private static Verdict orphan(String name, Path sandbox, WorktreeRegistry.@Nullable Entry entry, WorktreeSettings settings, Instant now) {
+    private static Verdict orphan(String name, Path sandbox, WorktreeRegistry.@Nullable Entry entry, WorktreeSettings settings, Instant now,
+            boolean nothingToLose) {
         Instant created = WorktreeActivity.created(sandbox);
         boolean idle = Duration.between(created, now).compareTo(settings.idle()) >= 0;
-        return new Verdict(name, sandbox, "orphan", entry != null, true, 0, "", created, idle ? Action.REMOVE : Action.KEEP,
-                idle ? "no checkout, no git work" : "active: created " + ago(created, now) + " ago");
+        String reason = idle ? "no checkout, no git work" : "active: created " + ago(created, now) + " ago";
+        if (!nothingToLose) {
+            reason = "no application checkout, but its library checkouts hold work";
+        }
+        return new Verdict(name, sandbox, "orphan", entry != null, nothingToLose, 0, "", created,
+                idle && nothingToLose ? Action.REMOVE : Action.KEEP, reason);
     }
 
     /** How long before {@code now} {@code then} was, as days, hours or minutes; {@code ?} for the epoch. */

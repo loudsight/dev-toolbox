@@ -6,6 +6,7 @@ import com.loudsight.syn.spi.Context;
 import com.loudsight.syn.spi.ExitCodes;
 import com.loudsight.syn.spi.SynCommand;
 import com.loudsight.syn.spi.Tier;
+import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -18,7 +19,8 @@ import picocli.CommandLine.Parameters;
  * {@code .mvn/maven.config} that falls back to {@code ~/.m2/repository}) and the links the settings name
  * ({@code worktree.link}, {@code worktree.sandbox-link.<name>}), plus {@code .syn-session}. Prints the tree's path and
  * nothing else on stdout, which is what a Claude Code {@code WorktreeCreate} hook needs; {@code --from-hook} takes the
- * name from the hook's JSON on stdin. The logic is {@link TreeCreation}.
+ * name from the hook's JSON on stdin. With {@code worktree.layout=repos} the tree holds the repository and the libraries of
+ * its manifest ({@code --repos} narrows them). The logic is {@link TreeCreation}.
  */
 @Command(name = "worktree-create", mixinStandardHelpOptions = true,
         description = "create an isolated worktree with its own Maven repo and session id — use when starting parallel work",
@@ -31,6 +33,10 @@ public final class WorktreeCreate implements SynCommand {
 
     @Option(names = "--base", description = "The commit-ish the tree starts detached at (default: the worktree.branch setting, master)")
     @Nullable String base;
+
+    @Option(names = "--repos", split = ",", paramLabel = "LIB",
+            description = "With worktree.layout=repos, the libraries the tree gets (default: every one in the manifest)")
+    List<String> repos = new ArrayList<>();
 
     @Option(names = "--print-path", description = "Print the tree's path (always the case; accepted for the hook)")
     boolean printPath;
@@ -55,6 +61,6 @@ public final class WorktreeCreate implements SynCommand {
             context.out().errorln("error: give the tree a NAME (or --from-hook)");
             return ExitCodes.FAILURE;
         }
-        return TreeCreation.create(context, raw, base);
+        return TreeCreation.create(context, raw, base, repos);
     }
 }

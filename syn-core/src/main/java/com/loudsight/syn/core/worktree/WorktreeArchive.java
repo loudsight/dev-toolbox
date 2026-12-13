@@ -10,10 +10,12 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Archives a tree's work before it is removed, so nothing is dropped: for the repository and each submodule that is
+ * Archives a tree's work before it is removed, so nothing is dropped: for the repository and each submodule or library
+ * checkout that is
  * dirty or holds commits the main tree's branch lacks, a git bundle of the commits past that branch
  * (ref {@code refs/worktree/syn-archive/head}) plus, when dirty, a snapshot commit of the working state taken through a
  * throwaway index (ref {@code refs/worktree/syn-archive/snapshot}; the tree's own index is untouched), each bundle
@@ -42,13 +44,19 @@ public final class WorktreeArchive {
         Path dir = settings.archiveRoot().resolve(subject.name() + "-" + now().replace(':', '-'));
         Files.createDirectories(dir);
         List<String> recover = new ArrayList<>();
-        if (hasWork(main, tree, branch)) {
+        if (Files.isDirectory(tree) && hasWork(main, tree, branch)) {
             recover.add(archiveRepo(tree, tipOf(main, branch), dir, "tree"));
         }
         for (String submodule : Worktrees.submodulePaths(tree)) {
             Path inTree = tree.resolve(submodule);
             if (Files.exists(inTree.resolve(".git")) && hasWork(main.resolve(submodule), inTree, branch)) {
                 recover.add(archiveRepo(inTree, tipOf(main.resolve(submodule), branch), dir, submodule.replace('/', '_')));
+            }
+        }
+        Map<String, String> pins = RepoManifest.at(main, branch, settings.manifest());
+        for (LibraryTree library : LibraryTree.in(main, sandbox, settings.treeName())) {
+            if (!library.landed(branch, pins) || !status(library.tree()).isEmpty()) {
+                recover.add(archiveRepo(library.tree(), tipOf(library.main(), branch), dir, library.name()));
             }
         }
         if (recover.isEmpty()) {
@@ -142,7 +150,7 @@ public final class WorktreeArchive {
         List<String> lines = new ArrayList<>();
         lines.add("Archive of " + subject.name() + " (row " + subject.row() + ", state " + subject.state() + ", head " + subject.head() + ")");
         repos.forEach(repo -> lines.add("  " + repo));
-        lines.add("Recover into the main tree (or the submodule, for <submodule>.bundle):");
+        lines.add("Recover into the main tree (or the submodule or library clone, for <name>.bundle):");
         lines.add("  git fetch <this dir>/tree.bundle 'refs/worktree/syn-archive/*:refs/syn-archive/" + subject.name() + "/*'");
         lines.add("  then: git log refs/syn-archive/" + subject.name() + "/head; the snapshot ref holds uncommitted work. The .patch files are the same as diffs.");
         return lines;

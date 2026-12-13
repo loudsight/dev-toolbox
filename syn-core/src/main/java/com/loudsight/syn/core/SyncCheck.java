@@ -1,6 +1,8 @@
 package com.loudsight.syn.core;
 
 import com.loudsight.scriptkit.Cmd;
+import com.loudsight.syn.core.worktree.RepoManifest;
+import com.loudsight.syn.core.worktree.WorktreeLayout;
 import com.loudsight.scriptkit.Shell;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -19,6 +21,32 @@ public final class SyncCheck {
     /** Run in a repo root, locally and on the host alike, so both sides are described by the same commands. */
     static final String STATE_SCRIPT = "git rev-parse HEAD; echo @@DIRTY; git status --porcelain --untracked-files=no;"
             + " echo @@SUBMODULES; git submodule status --recursive";
+
+    /**
+     * {@link #STATE_SCRIPT} for the layout of {@code repoRoot}: with {@code worktree.layout=repos} the libraries of the
+     * manifest, beside the checkout, are reported where submodules are otherwise.
+     */
+    static String stateScript(Path repoRoot) {
+        SynConfig config = SynConfig.load(repoRoot);
+        if (WorktreeLayout.of(config) != WorktreeLayout.REPOS) {
+            return STATE_SCRIPT;
+        }
+        return STATE_SCRIPT.replace("git submodule status --recursive",
+                "while IFS=\"$(printf '\\t')\" read -r name url commit rest; do case \"$name\" in ''|'#'*) continue ;; esac;"
+                        + " printf ' %s ../%s\\n' \"$(git -C \"../$name\" rev-parse HEAD < /dev/null 2>/dev/null)\" \"$name\"; done < "
+                        + Shell.quote(WorktreeLayout.manifest(config)));
+    }
+
+    /** What the host runs once it has pulled {@code here}'s commit: the submodules as they are, or the pinned libraries. */
+    private static Map<String, String> expected(Path repoRoot, State here) {
+        SynConfig config = SynConfig.load(repoRoot);
+        if (WorktreeLayout.of(config) != WorktreeLayout.REPOS) {
+            return here.submodules();
+        }
+        Map<String, String> pins = new LinkedHashMap<>();
+        RepoManifest.at(repoRoot, "HEAD", WorktreeLayout.manifest(config)).forEach((name, commit) -> pins.put("../" + name, commit));
+        return pins;
+    }
 
     /** The branch pulled by {@code --sync} when {@code remote.branch} is not set. */
     public static final String DEFAULT_BRANCH = "main";
@@ -126,8 +154,9 @@ public final class SyncCheck {
 
     /** The lines to print before running on {@code host}: the loud block, then any notes; empty when they match. */
     public static List<String> warning(Path repoRoot, String host, String checkout, Set<String> ignored) {
-        Cmd.Result local = Cmd.of("bash", "-c", STATE_SCRIPT).dir(repoRoot).capture();
-        Cmd.Result remote = Cmd.of(RemoteExec.sshCommand(host, "cd " + Shell.quote(checkout) + " && " + STATE_SCRIPT,
+        String script = stateScript(repoRoot);
+        Cmd.Result local = Cmd.of("bash", "-c", script).dir(repoRoot).capture();
+        Cmd.Result remote = Cmd.of(RemoteExec.sshCommand(host, "cd " + Shell.quote(checkout) + " && " + script,
                 RemoteExec.connectTimeout(repoRoot)))
                 .capture();
         if (!local.ok() || !remote.ok()) {
@@ -158,7 +187,7 @@ public final class SyncCheck {
     /** As {@link #warningBeforeSync(Path, Set)}, for the named branch of origin. */
     public static List<String> warningBeforeSync(Path repoRoot, Set<String> ignored, String branch) {
         String originRef = "origin/" + branch;
-        Cmd.Result local = Cmd.of("bash", "-c", STATE_SCRIPT).dir(repoRoot).capture();
+        Cmd.Result local = Cmd.of("bash", "-c", stateScript(repoRoot)).dir(repoRoot).capture();
         Cmd.Result origin = Cmd.of("git", "ls-remote", "origin", "refs/heads/" + branch).dir(repoRoot).capture();
         String originHead = origin.ok() ? firstField(origin.stdout()) : "";
         if (!local.ok() || originHead.isEmpty()) {
@@ -168,7 +197,7 @@ public final class SyncCheck {
         }
         State here = State.parse(local.stdout());
         // Compare the superproject commit only: the pre-push hook refuses a pointer to a submodule commit that is not pushed.
-        Findings found = differences(here, new State(originHead, List.of(), here.submodules()), ignored, originRef + " (what the host pulls)");
+        Findings found = differences(here, new State(originHead, List.of(), expected(repoRoot, here)), ignored, originRef + " (what the host pulls)");
         List<String> lines = new ArrayList<>(block("WARNING: --sync will run " + originRef + ", which is NOT the code on this machine",
                 found.loud(), "Push first (or pull here) so the host runs what you expect."));
         found.notes().forEach(note -> lines.add("syn: note: " + note));
