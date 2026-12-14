@@ -14,6 +14,7 @@ import com.loudsight.syn.core.SynConfig;
 import com.loudsight.syn.core.worktree.WorktreeFixture.Result;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
@@ -95,6 +96,40 @@ class ReposLayoutTreeTest {
         assertTrue(Files.readString(library.resolve(".mvn/maven.config")).contains(maven));
         assertEquals("", git(tree, "status", "--porcelain"));
         assertEquals("", git(library, "status", "--porcelain"));
+    }
+
+    @Test
+    void aHookGetsTheSandboxWithTheRootLinksPointingIntoItsOwnTree() throws IOException {
+        commitFile(main, "widget.txt", "widget");
+        Files.createSymbolicLink(workspace.resolve("widget.txt"), Path.of("repos/widget/widget.txt"));
+        Files.createSymbolicLink(workspace.resolve("elsewhere"), Path.of("repos/alpha"));
+        Path sandbox = workspace.resolve("wt/hooked");
+
+        Result made = run(main, context -> TreeCreation.createForHook(context, "hooked", null, List.of()));
+
+        assertEquals(0, made.exit(), made.stderr());
+        assertEquals(sandbox.toString(), made.stdout().strip());
+        assertEquals(Path.of("repos/widget/widget.txt"), Files.readSymbolicLink(sandbox.resolve("widget.txt")));
+        assertEquals(sandbox.resolve("repos/widget/widget.txt").toRealPath(), sandbox.resolve("widget.txt").toRealPath());
+        assertFalse(Files.exists(sandbox.resolve("elsewhere"), LinkOption.NOFOLLOW_LINKS));
+
+        Result removed = run(main, context -> TreeRemoval.remove(context, sandbox, false));
+
+        assertEquals(0, removed.exit(), removed.stderr());
+        assertFalse(Files.exists(sandbox));
+        assertTrue(Files.exists(main.resolve("widget.txt")));
+    }
+
+    @Test
+    void theSandboxReachesTheSharedKbWhenTheApplicationDoesNotCommitTheLink() throws IOException {
+        git(main, "rm", "-q", "--cached", "kb");
+        git(main, "commit", "-q", "-m", "kb link untracked");
+
+        Path tree = create("untracked");
+
+        Path sandbox = workspace.resolve("wt/untracked");
+        assertEquals(workspace.resolve("kb"), sandbox.resolve("kb").toRealPath());
+        assertEquals(workspace.resolve("kb"), tree.resolve("kb").toRealPath());
     }
 
     @Test
