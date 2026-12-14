@@ -27,7 +27,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>In the {@link WorktreeLayout#REPOS} layout the application tree is {@code <sandbox>/repos/<repo>} and each library of
  * the manifest (all, or those asked for) gets a detached git worktree of its clone beside it, at the pinned commit, sharing
- * the sandbox's Maven repo.
+ * the sandbox's Maven repo. The sandbox also gets the workspace root's links into the application ({@code AGENTS.md},
+ * {@code .claude}, {@code scripts}), pointing at the tree's own copy, so that it works as a workspace root itself.
  */
 public final class TreeCreation {
 
@@ -50,12 +51,26 @@ public final class TreeCreation {
      * the manifest pins). Refuses a name the manifest does not have, and any name in the superproject layout.
      */
     public static int create(Context context, String name, @Nullable String base, List<String> repos) {
+        return create(context, name, base, repos, false);
+    }
+
+    /**
+     * As {@link #create(Context, String, String, List)}, for a {@code WorktreeCreate} hook. Claude Code limits the agent's
+     * writes to the printed directory, so in the {@code repos} layout this prints the sandbox, which holds the library
+     * trees too, not the application tree.
+     */
+    public static int createForHook(Context context, String name, @Nullable String base, List<String> repos) {
+        return create(context, name, base, repos, true);
+    }
+
+    private static int create(Context context, String name, @Nullable String base, List<String> repos, boolean fromHook) {
         String safe = name.replaceAll("[^A-Za-z0-9._-]", "-").replaceFirst("^[.-]+", "x");
         Path main = Worktrees.mainTree(context);
         WorktreeSettings settings = WorktreeSettings.load(main);
         String start = base == null ? settings.branch() : base;
         Path sandbox = Worktrees.root(main).resolve(safe);
         Path tree = sandbox.resolve(settings.treeName());
+        Path printed = fromHook && settings.layout() == WorktreeLayout.REPOS ? sandbox : tree;
         String notOwned = occupied(sandbox) ? Worktrees.notOwnedReason(main, sandbox, settings.treeName()) : null;
         if (notOwned != null) {
             context.out().errorln("worktree-create: REFUSED, " + sandbox + " left alone: " + notOwned + "; use another name");
@@ -63,7 +78,7 @@ public final class TreeCreation {
         }
         if (Worktrees.exists(tree)) {
             context.out().errorln("worktree-create: " + tree + " already exists, reusing it");
-            context.out().println(tree.toString());
+            context.out().println(printed.toString());
             return ExitCodes.OK;
         }
         Map<String, String> pins = settings.layout() == WorktreeLayout.REPOS ? RepoManifest.at(main, start, settings.manifest()) : Map.of();
@@ -78,7 +93,7 @@ public final class TreeCreation {
         }
         if (context.dryRun()) {
             context.out().errorln("would create " + tree + " detached at " + start + " with " + sandbox.resolve("m2"));
-            context.out().println(tree.toString());
+            context.out().println(printed.toString());
             return ExitCodes.OK;
         }
         try {
@@ -95,6 +110,10 @@ public final class TreeCreation {
                 }
                 linkIntoSandbox(main, sandbox, settings.sandboxLinks());
                 linkIntoTree(context, main, sandbox, tree, settings.links());
+                if (settings.layout() == WorktreeLayout.REPOS) {
+                    // After the tree's links, which may already have put their targets in the sandbox.
+                    mirrorWorkspaceRoot(main, sandbox, settings.links());
+                }
                 writeMavenConfig(context, sandbox, tree);
                 seedSynCache(main, tree);
                 exclude(main, settings.links());
@@ -103,7 +122,7 @@ public final class TreeCreation {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        context.out().println(tree.toString());
+        context.out().println(printed.toString());
         return ExitCodes.OK;
     }
 
@@ -178,6 +197,39 @@ public final class TreeCreation {
             Path at = sandbox.resolve(link.getKey());
             if (Files.isDirectory(target) && !Worktrees.exists(at)) {
                 Files.createSymbolicLink(at, target);
+            }
+        }
+    }
+
+    /**
+     * Repeats in the sandbox each relative link of the workspace root that leads into the main tree. The sandbox mirrors the
+     * root's layout, so the same target there is the new tree's copy, never the main tree's. A configured link that the root
+     * holds ({@code kb}) is linked too: without it, a write to that path from the sandbox would make a stray directory that
+     * goes when the tree does.
+     */
+    private static void mirrorWorkspaceRoot(Path main, Path sandbox, List<String> configured) throws IOException {
+        Path workspace = Worktrees.parent(Worktrees.parent(main));
+        List<Path> links;
+        try (Stream<Path> children = Files.list(workspace)) {
+            links = children.filter(Files::isSymbolicLink).toList();
+        }
+        for (Path link : links) {
+            Path target = Files.readSymbolicLink(link);
+            Path name = link.getFileName();
+            if (name == null || target.isAbsolute() || !workspace.resolve(target).normalize().startsWith(main)) {
+                continue;
+            }
+            Path at = sandbox.resolve(name.toString());
+            if (!Worktrees.exists(at)) {
+                Files.createSymbolicLink(at, target);
+            }
+        }
+        for (String link : configured) {
+            Path source = workspace.resolve(link);
+            Path at = sandbox.resolve(link);
+            if (Files.isDirectory(source) && !Worktrees.exists(at)) {
+                Files.createDirectories(Worktrees.parent(at));
+                Files.createSymbolicLink(at, source.toRealPath());
             }
         }
     }
