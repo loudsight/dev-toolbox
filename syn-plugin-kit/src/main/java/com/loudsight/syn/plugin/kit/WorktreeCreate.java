@@ -61,6 +61,6 @@ public final class WorktreeCreate implements SynCommand {
             context.out().errorln("error: give the tree a NAME (or --from-hook)");
             return ExitCodes.FAILURE;
         }
-        return TreeCreation.create(context, raw, base, repos);
+        return fromHook ? TreeCreation.createForHook(context, raw, base, repos) : TreeCreation.create(context, raw, base, repos);
     }
 }
