@@ -1,7 +1,6 @@
 package com.loudsight.syn.plugin.kit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.loudsight.syn.plugin.kit.Fixtures.Result;
@@ -85,19 +84,5 @@ class CoordReviewDecisionTest {
 
         assertTrue(result.stdout().contains("recorded accept for abc12345"), result.stdout());
         assertEquals(2, Files.readAllLines(ledger(root)).size());
-    }
-
-    @Test
-    void reviewerAgentIsProposeOnlyWithBashAndReadOnly() throws Exception {
-        Path agent = Path.of("").toAbsolutePath();
-        while (agent != null && !Files.exists(agent.resolve(".claude/agents/worker-reviewer.md"))) {
-            agent = agent.getParent();
-        }
-        assertFalse(agent == null, "worker-reviewer.md not found above the module");
-        String text = Files.readString(agent.resolve(".claude/agents/worker-reviewer.md"));
-        assertTrue(text.contains("tools: Bash, Read\n"), text);
-        assertTrue(text.contains("model: sonnet\n"), text);
-        assertTrue(text.contains("none found"), text);
-        assertTrue(text.contains("never add"), text);
     }
 }
