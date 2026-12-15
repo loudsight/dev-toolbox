@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.loudsight.scriptkit.Cmd;
 import com.loudsight.syn.plugin.kit.Fixtures.Result;
 import com.loudsight.syn.core.session.DigestRecord;
 import com.loudsight.syn.spi.ExitCodes;
@@ -65,6 +66,51 @@ class CoordReviewPreviousTest {
         args[1] = projects.toString();
         System.arraycopy(extra, 0, args, 2, extra.length);
         return Fixtures.run(new CoordReviewPrevious(), root, List.of(), dryRun, args);
+    }
+
+    /** The folder Claude Code would use under {@code home} for a session started in {@code startedIn}. */
+    private static Path folder(Path home, Path startedIn) {
+        return home.resolve(".claude/projects").resolve(startedIn.toString().replaceAll("[^A-Za-z0-9]", "-"));
+    }
+
+    @Test
+    void findsSessionsStartedInEveryFolderOfTheRepository(@TempDir Path temp) throws Exception {
+        Path workspace = temp.toRealPath().resolve("code");
+        Path repo = workspace.resolve("repos").resolve("app");
+        Files.createDirectories(repo.resolve(".syn"));
+        Files.writeString(repo.resolve(".syn/config.properties"), "worktree.layout=repos\n");
+        Cmd.of("git", "-C", repo.toString(), "init", "-q").capture().orThrow();
+        Path home = temp.resolve("home");
+        session(folder(home, repo), "inrepo00", 120);
+        session(folder(home, workspace), "inworksp", 120);
+        session(folder(home, workspace.resolve("wt/t1/repos/app")), "intree00", 120);
+        session(folder(home, workspace.resolve("cloud")), "other000", 120);
+        session(folder(home, workspace.resolve("wt/t2/repos/elsewhere")), "othertre", 120);
+
+        String realHome = System.getProperty("user.home");
+        System.setProperty("user.home", home.toString());
+        Result all;
+        Result one;
+        try {
+            all = Fixtures.run(new CoordReviewPrevious(), repo, List.of(), true);
+            one = Fixtures.run(new CoordReviewPrevious(), repo, List.of(), true, "--session", "inworksp", "--quiet-minutes", "0");
+        } finally {
+            System.setProperty("user.home", realHome);
+        }
+
+        assertEquals(ExitCodes.OK, all.exit(), all.stderr());
+        assertTrue(all.stdout().startsWith("review packet: 3 sessions, 6 agents"), all.stdout());
+        assertTrue(one.stdout().contains("session inworksp: weighted 300"), one.stdout() + one.stderr());
+        assertTrue(one.stdout().contains("stop rule:"), one.stdout());
+    }
+
+    @Test
+    void noQuietPeriodReviewsASessionWrittenAfterTheRunStarted(@TempDir Path root, @TempDir Path projects) throws Exception {
+        session(projects, "live0001", -1);
+
+        Result result = run(root, projects, true, "--session", "live0001", "--quiet-minutes", "0");
+
+        assertTrue(result.stdout().startsWith("review packet: 1 session"), result.stdout());
     }
 
     @Test

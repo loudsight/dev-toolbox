@@ -40,7 +40,8 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * <p>A verify passed when a foreground {@code mvn ... verify} call's {@code tool_result} is not an error, or when a
  * {@code run_in_background} one's {@code <task-notification>} names its call and says {@code (exit code 0)}. Limit: the
- * check is per worker, not per module; any passing verify counts.
+ * check is per worker, not per module; any passing verify counts. {@link VerifyCoverage} decides which {@code mvn test}
+ * runs and pass claims that leaves unverified.
  */
 public final class SessionDigest {
 
@@ -128,6 +129,7 @@ public final class SessionDigest {
         final Set<String> verifyCalls = new HashSet<>();
         /** Background verify calls still waiting for their task notification. */
         final Set<String> backgroundVerifyCalls = new HashSet<>();
+        final VerifyCoverage coverage = new VerifyCoverage();
         final Map<String, Integer> reads = new HashMap<>();
         long input;
         long output;
@@ -306,24 +308,33 @@ public final class SessionDigest {
             }
             tally.reportFound = HANDBACK.equals(tool);
             tally.report = tally.reportFound ? params.path("message").asString("") : "";
-            if ("Bash".equals(tool)) {
-                tallyBash(tally, params, block.path("id").asString(""));
-            } else if ("Read".equals(tool)) {
-                tally.add(READ_CALLS);
-                tally.reads.merge(params.path("file_path").asString(""), 1, Integer::sum);
-            }
+            tallyTool(tally, tool, params, block.path("id").asString(""));
+        }
+    }
+
+    private static void tallyTool(Tally tally, String tool, JsonNode params, String callId) {
+        if ("Bash".equals(tool)) {
+            tallyBash(tally, params, callId);
+        } else if ("Read".equals(tool)) {
+            tally.add(READ_CALLS);
+            tally.reads.merge(params.path("file_path").asString(""), 1, Integer::sum);
+        } else if (EDIT_TOOLS.contains(tool)) {
+            tally.coverage.edited(params.path("file_path").asString(""));
         }
     }
 
     private static void tallyBash(Tally tally, JsonNode params, String callId) {
         String command = params.path("command").asString("");
+        tally.coverage.bash(command);
         if (!MVN.matcher(command).find()) {
             return;
         }
+        tally.coverage.maven();
         if (SKIP_TESTS.matcher(command).find()) {
             tally.add(SKIP_TESTS_FIELD);
         }
         if (VERIFY.matcher(command).find()) {
+            tally.coverage.verifyStarted(callId);
             if (params.path("run_in_background").asBoolean(false)) {
                 tally.add(VERIFY_BACKGROUND);
                 tally.backgroundVerifyCalls.add(callId);
@@ -331,7 +342,7 @@ public final class SessionDigest {
                 tally.verifyCalls.add(callId);
             }
         } else if (TEST_GOAL.matcher(command).find()) {
-            tally.add(MVN_TEST);
+            tally.coverage.test();
         }
     }
 
@@ -349,8 +360,10 @@ public final class SessionDigest {
     private static void tallyResult(Tally tally, JsonNode block) {
         tally.sources.result(block);
         boolean error = block.path("is_error").asBoolean(false);
-        if (tally.verifyCalls.remove(block.path("tool_use_id").asString("")) && !error) {
+        String callId = block.path("tool_use_id").asString("");
+        if (tally.verifyCalls.remove(callId) && !error) {
             tally.add(VERIFY_PASSED);
+            tally.coverage.verifyPassed(callId);
         }
         if (SessionLedger.denied(block)) {
             tally.add(DENIALS);
@@ -371,6 +384,7 @@ public final class SessionDigest {
             Matcher call = NOTIFIED_CALL.matcher(notification);
             if (call.find() && notification.contains("(exit code 0)") && tally.backgroundVerifyCalls.remove(call.group(1))) {
                 tally.add(VERIFY_PASSED);
+                tally.coverage.verifyPassed(call.group(1));
             }
         }
     }
@@ -424,10 +438,11 @@ public final class SessionDigest {
         entry.put("claimsVerifyPass", claims);
         entry.put(VERIFY_PASSED, tally.count(VERIFY_PASSED));
         entry.put(VERIFY_BACKGROUND, tally.count(VERIFY_BACKGROUND));
-        entry.put("claimWithoutVerify", claims && tally.count(VERIFY_PASSED) == 0);
-        for (String field : List.of(DENIALS, HOOK_BLOCKS, HOOK_MESSAGES, MVN_TEST, SKIP_TESTS_FIELD, COMPACTIONS)) {
+        entry.put("claimWithoutVerify", claims && tally.coverage.claimUnbacked(report));
+        for (String field : List.of(DENIALS, HOOK_BLOCKS, HOOK_MESSAGES, SKIP_TESTS_FIELD, COMPACTIONS)) {
             entry.put(field, tally.count(field));
         }
+        entry.put(MVN_TEST, tally.coverage.unverifiedTests());
         putReads(entry, tally);
         entry.put(MALFORMED, tally.count(MALFORMED));
         entry.put("reportFound", found);

@@ -5,8 +5,8 @@ import com.loudsight.syn.core.coord.CoordSettings;
 import com.loudsight.syn.core.coord.LedgerFile;
 import com.loudsight.syn.core.session.DigestRecord;
 import com.loudsight.syn.core.session.SessionDigest;
+import com.loudsight.syn.core.session.ProjectFolders;
 import com.loudsight.syn.core.session.SessionUsage;
-import com.loudsight.syn.core.session.SessionWorkflows;
 import com.loudsight.syn.spi.Context;
 import com.loudsight.syn.spi.ExitCodes;
 import com.loudsight.syn.spi.SynCommand;
@@ -67,7 +67,7 @@ public final class CoordReviewPrevious implements SynCommand {
     private static final String HEADER = "# reviewedAt\tsession\tworkers\tweighted\traw\tstate\n";
     private static final String PREFIX = "coord-review-previous: ";
 
-    @Option(names = "--transcripts", paramLabel = "DIR", description = "Transcript directory (default: ~/.claude/projects/<this repo>)")
+    @Option(names = "--transcripts", paramLabel = "DIR", description = "Transcript directory (default: every ~/.claude/projects folder of this repo's sessions)")
     private @Nullable Path transcripts;
 
     @Option(names = "--session", paramLabel = "ID", description = "Review only this session (id or prefix), ignoring due and the ledger")
@@ -103,9 +103,9 @@ public final class CoordReviewPrevious implements SynCommand {
         if (decision != null) {
             return recordDecision(context, decision);
         }
-        Path dir = transcriptDir(context);
-        if (!Files.isDirectory(dir)) {
-            context.out().errorln(PREFIX + "no transcript directory " + dir);
+        List<Path> dirs = transcripts != null ? List.of(transcripts) : ProjectFolders.of(context);
+        if (dirs.isEmpty() || !dirs.stream().allMatch(Files::isDirectory)) {
+            context.out().errorln(PREFIX + "no transcript directory " + (transcripts != null ? transcripts : "for this repository"));
             return ExitCodes.FAILURE;
         }
         Path ledger = context.repoRoot().resolve(LEDGER);
@@ -116,9 +116,11 @@ public final class CoordReviewPrevious implements SynCommand {
             context.out().println(PREFIX + "skip, not due (last review " + lastReview(rows) + ", due every " + DUE_DAYS + " days; --force to review now)");
             return ExitCodes.OK;
         }
-        List<Path> wanted = wanted(dir, rows, pending);
+        List<Path> wanted = wanted(dirs, rows, pending);
+        // 0 asks for no quiet period at all: a running session may have written after `now` was taken
         List<Path> candidates = wanted.stream()
-                .filter(sessionDir -> Duration.between(lastActivity(dir, sessionDir), now).compareTo(Duration.ofMinutes(quietMinutes)) >= 0)
+                .filter(sessionDir -> quietMinutes <= 0
+                        || Duration.between(lastActivity(sessionDir), now).compareTo(Duration.ofMinutes(quietMinutes)) >= 0)
                 .toList();
         int live = wanted.size() - candidates.size();
         if (candidates.isEmpty()) {
@@ -129,7 +131,7 @@ public final class CoordReviewPrevious implements SynCommand {
         Set<String> ids = candidates.stream().map(s -> String.valueOf(s.getFileName())).collect(Collectors.toSet());
         List<String[]> prior = rows.stream().filter(row -> !ids.contains(row[1])).toList();
         Path planPath = plan != null ? plan : context.repoRoot().resolve(CoordSettings.of(SynConfig.load(context.repoRoot())::get).plan());
-        packet(candidates, digests, live, extras(context, dir, candidates, digests, prior),
+        packet(candidates, digests, live, extras(context, candidates, digests, prior),
                 CoordReviewLanded.read(context.repoRoot(), planPath)).forEach(line -> context.out().println(line));
         if (!context.dryRun()) {
             persist(context, ledger, rows, candidates, digests, now);
@@ -160,10 +162,6 @@ public final class CoordReviewPrevious implements SynCommand {
                 .collect(Collectors.toSet());
     }
 
-    private Path transcriptDir(Context context) {
-        return transcripts != null ? transcripts : SessionWorkflows.defaultTranscripts(context.repoRoot());
-    }
-
     private int recordDecision(Context context, String verdict) {
         Path ledger = context.repoRoot().resolve(LEDGER);
         String id = session == null ? null : CoordReviewDecision.resolve(readLedger(ledger), session);
@@ -178,11 +176,11 @@ public final class CoordReviewPrevious implements SynCommand {
         return ExitCodes.OK;
     }
 
-    private List<String> extras(Context context, Path dir, List<Path> sessions, List<ObjectNode> digests, List<String[]> prior) {
+    private List<String> extras(Context context, List<Path> sessions,List<ObjectNode> digests, List<String[]> prior) {
         SynConfig config = SynConfig.load(context.repoRoot());
         Path landedLedger = LedgerFile.path(context.repoRoot(), CoordSettings.of(config::get));
         String configured = config.get(CoordReviewExtras.THRESHOLD_KEY).orElse(null);
-        List<Path> tops = sessions.stream().map(s -> dir.resolve(s.getFileName() + ".jsonl")).toList();
+        List<Path> tops = sessions.stream().map(CoordReviewPrevious::transcript).toList();
         return CoordReviewExtras.lines(tops, digests, prior, landedLedger, CoordReviewExtras.threshold(configured));
     }
 
@@ -197,9 +195,9 @@ public final class CoordReviewPrevious implements SynCommand {
     }
 
     /** The sessions to review: the one named by {@code --session}, else every session not yet in the ledger. */
-    private List<Path> wanted(Path dir, List<String[]> rows, Set<String> pending) {
+    private List<Path> wanted(List<Path> dirs, List<String[]> rows, Set<String> pending) {
         Set<String> reviewed = rows.stream().map(row -> row[1]).collect(Collectors.toSet());
-        return sessions(dir).stream().filter(sessionDir -> {
+        return sessions(dirs).stream().filter(sessionDir -> {
             String id = String.valueOf(sessionDir.getFileName());
             return session != null ? id.startsWith(session.strip()) : !reviewed.contains(id) || pending.contains(id);
         }).toList();
@@ -276,13 +274,20 @@ public final class CoordReviewPrevious implements SynCommand {
         return sum;
     }
 
-    /** Sessions of {@code dir} with a {@code subagents/} directory, oldest name first. */
-    private static List<Path> sessions(Path dir) {
-        try (Stream<Path> list = Files.list(dir)) {
-            return list.filter(path -> Files.isDirectory(path.resolve("subagents"))).sorted().toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+    /** Sessions of {@code dirs} with a {@code subagents/} directory, oldest name first. */
+    private static List<Path> sessions(List<Path> dirs) {
+        return dirs.stream().flatMap(dir -> {
+            try (Stream<Path> list = Files.list(dir)) {
+                return list.filter(path -> Files.isDirectory(path.resolve("subagents"))).toList().stream();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }).sorted(Comparator.comparing((Path path) -> String.valueOf(path.getFileName())).thenComparing(Comparator.naturalOrder())).toList();
+    }
+
+    /** The session's own transcript, beside its session directory. */
+    private static Path transcript(Path sessionDir) {
+        return sessionDir.resolveSibling(sessionDir.getFileName() + ".jsonl");
     }
 
     private static List<Path> workers(Path sessionDir) {
@@ -297,9 +302,9 @@ public final class CoordReviewPrevious implements SynCommand {
     }
 
     /** The newest modification of the session transcript and of everything under its session directory. */
-    private static Instant lastActivity(Path dir, Path sessionDir) {
+    private static Instant lastActivity(Path sessionDir) {
         List<Path> files = new ArrayList<>();
-        files.add(dir.resolve(sessionDir.getFileName() + ".jsonl"));
+        files.add(transcript(sessionDir));
         try (Stream<Path> walk = Files.walk(sessionDir)) {
             walk.filter(Files::isRegularFile).forEach(files::add);
             Instant newest = Instant.EPOCH;
