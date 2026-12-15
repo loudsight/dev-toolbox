@@ -9,6 +9,9 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
   coordinator's row close, the remote-run state check and the built-in host sync also cover sibling library clones pinned by
   `worktree.manifest`. `worktree-create` gained `--repos`. Do not switch the setting back while such trees exist: they are
   left alone until it matches.
+- **`coord-review-previous`** without `--transcripts` reads every `~/.claude/projects` folder of the repository's sessions
+  (main checkout, the workspace around `repos/`, work trees), not only the one named after the tree it runs in, and
+  `--quiet-minutes 0` never skips a session as live. No action needed.
 
 ## 0.0.5
 
