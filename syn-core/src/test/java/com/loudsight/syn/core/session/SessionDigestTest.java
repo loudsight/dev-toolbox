@@ -242,6 +242,74 @@ class SessionDigestTest {
         assertFalse(digest.path("claimWithoutVerify").asBoolean());
     }
 
+    private static String call(String id, String tool, String key, String value) {
+        return "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"" + id + "\",\"name\":\"" + tool
+                + "\",\"input\":{\"" + key + "\":\"" + value + "\"}}]}}";
+    }
+
+    private static String bash(String id, String command) {
+        return call(id, "Bash", "command", command);
+    }
+
+    private static String result(String id, boolean error) {
+        return "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"" + id + "\",\"is_error\":"
+                + error + ",\"content\":\"out\"}]}}";
+    }
+
+    private static String report(String text) {
+        return "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"" + text + "\"}]}}";
+    }
+
+    private static JsonNode digestOf(Path dir, String... lines) throws IOException {
+        Path file = Files.write(dir.resolve("agent-ainline.jsonl"), List.of(lines), StandardCharsets.UTF_8);
+        return SessionDigest.digest("sess-i", file);
+    }
+
+    @Test
+    void aQuotedPassFromAWorkerWithNothingToVerifyIsNotFlagged(@TempDir Path dir) throws Exception {
+        JsonNode digest = digestOf(dir, call("t1", "Edit", "file_path", "/r/kb/plans/plan.md"),
+                bash("t2", "git -C /r/kb commit -m plan"), report("Flags: tree landed, its log says verify BUILD SUCCESS"));
+
+        assertTrue(digest.path("claimsVerifyPass").asBoolean());
+        assertFalse(digest.path("claimWithoutVerify").asBoolean());
+    }
+
+    @Test
+    void aPassClaimAfterASourceChangeWithNoVerifyIsFlagged(@TempDir Path dir) throws Exception {
+        JsonNode edited = digestOf(dir, call("t1", "Edit", "file_path", "/r/src/main/java/A.java"), report("verify: pass"));
+        JsonNode sed = digestOf(dir, bash("t1", "sed -i '' s/a/b/ src/main/java/A.java"), report("verify: pass"));
+
+        assertTrue(edited.path("claimWithoutVerify").asBoolean());
+        assertTrue(sed.path("claimWithoutVerify").asBoolean());
+    }
+
+    @Test
+    void anOwnMavenResultLineWithNoCallBehindItIsFlagged(@TempDir Path dir) throws Exception {
+        JsonNode digest = digestOf(dir, report("status: done\\nverify: mvn -o verify -f pom.xml passed"));
+
+        assertTrue(digest.path("claimWithoutVerify").asBoolean());
+    }
+
+    @Test
+    void mvnTestRunsCoveredByAPassingVerifyAreNotCounted(@TempDir Path dir) throws Exception {
+        JsonNode digest = digestOf(dir, call("t1", "Edit", "file_path", "/r/src/test/java/ATest.java"),
+                bash("t2", "mvn -o test -Dtest=ATest"), result("t2", true), bash("t3", "mvn -o verify -f pom.xml"), result("t3", false),
+                call("t4", "Edit", "file_path", "/tmp/s/scratchpad/copy/src/main/java/A.java"),
+                bash("t5", "mvn -o test -Dtest=ATest"), result("t5", false));
+
+        assertEquals(0, digest.path("mvnTest").asInt());
+    }
+
+    @Test
+    void mvnTestRunsNoPassingVerifyCoversAreCounted(@TempDir Path dir) throws Exception {
+        JsonNode failed = digestOf(dir, bash("t1", "mvn -o test"), bash("t2", "mvn -o verify"), result("t2", true));
+        JsonNode editedSince = digestOf(dir, bash("t1", "mvn -o verify"), result("t1", false),
+                call("t2", "Write", "file_path", "/r/pom.xml"), bash("t3", "mvn -o test"), result("t3", false));
+
+        assertEquals(1, failed.path("mvnTest").asInt());
+        assertEquals(1, editedSince.path("mvnTest").asInt());
+    }
+
     private static final String CONTEXT_TRANSCRIPT = """
             {"type":"attachment","attachment":{"type":"skill_listing","content":"0123456789"}}
             {"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","usage":{"input_tokens":2,"cache_read_input_tokens":100,\
