@@ -77,6 +77,10 @@ class PublishInstallHooksTest {
         assertTrue(Files.isExecutable(hook));
         assertTrue(Files.readString(hook).contains("publish-check-private --staged"), "the shipped text replaced the drifted one");
         assertTrue(Files.readString(root.resolve(".syn/hooks/public/pre-push")).contains("publish-check-private --push-stdin --require-scanner"));
+        assertTrue(Files.readString(hook).contains("publish-check-gate --repo \"$root\" --commit"), "pre-commit checks the author date");
+        String pushHook = Files.readString(root.resolve(".syn/hooks/public/pre-push"));
+        assertTrue(pushHook.contains("publish-check-gate --repo \"$root\" --push-stdin <\"$refs\""), "pre-push feeds the refs to the gate");
+        assertFalse(pushHook.contains("</dev/null"), "pre-push no longer discards the refs");
         assertTrue(second.stdout().contains("pre-commit hook is up to date"), second.stdout());
     }
 
