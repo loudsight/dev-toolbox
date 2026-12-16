@@ -12,5 +12,5 @@ done
 [ -n "$syn" ] || syn=$(command -v syn 2>/dev/null || true)
 [ -n "$syn" ] || { echo "public guard: syn not found; refusing the commit (set SYN=/path/to/syn)" >&2; exit 1; }
 root=$(git rev-parse --show-toplevel)
-"$syn" publish-check-gate --repo "$root" || exit 1
+"$syn" publish-check-gate --repo "$root" --commit || exit 1
 exec "$syn" publish-check-private --staged --repo "$root"
