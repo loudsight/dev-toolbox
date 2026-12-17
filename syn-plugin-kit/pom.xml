@@ -42,7 +42,7 @@
         <dependency>
             <groupId>info.picocli</groupId>
             <artifactId>picocli</artifactId>
-            <version>4.7.7</version>
+            <version>${picocli.version}</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
