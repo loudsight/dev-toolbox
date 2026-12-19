@@ -149,7 +149,7 @@ public final class SyncCheck {
         }
         lines.add("!! " + footer);
         lines.add(bar);
-        return lines;
+        return List.copyOf(lines);
     }
 
     /** The lines to print before running on {@code host}: the loud block, then any notes; empty when they match. */
