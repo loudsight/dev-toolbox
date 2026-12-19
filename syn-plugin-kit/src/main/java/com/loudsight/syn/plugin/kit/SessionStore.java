@@ -93,7 +93,7 @@ final class SessionStore {
                 }
             }
         }
-        return found;
+        return List.copyOf(found);
     }
 
     /** Session ids whose Claude Code process is still running, from {@code <pid>.json} files holding {@code pid} and {@code sessionId}. */

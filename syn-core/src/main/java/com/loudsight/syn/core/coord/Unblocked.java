@@ -35,7 +35,7 @@ public final class Unblocked {
                 unblocked.add(entry.id());
             }
         }
-        return unblocked;
+        return List.copyOf(unblocked);
     }
 
     private static boolean unblockedBy(EntryView.BlockedBy blockedBy, String id) {
