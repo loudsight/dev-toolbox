@@ -377,13 +377,12 @@ class CoordReviewPreviousTest {
     }
 
     @Test
-    void flagsLineHasNoDevinCount(@TempDir Path root, @TempDir Path projects) throws Exception {
+    void flagsLineStartsWithClaimNoVerify(@TempDir Path root, @TempDir Path projects) throws Exception {
         session(projects, "done0001", 120);
 
         Result result = run(root, projects, true);
 
         assertTrue(result.stdout().contains("flags: claim-no-verify "), result.stdout());
-        assertFalse(result.stdout().contains("devin"), result.stdout());
     }
 
     @Test

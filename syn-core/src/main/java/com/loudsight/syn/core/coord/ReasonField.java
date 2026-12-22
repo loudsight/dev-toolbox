@@ -8,9 +8,9 @@ import java.util.regex.Pattern;
  * A next-action field a repo names in {@code coord.reason-field}: whether its {@code <field>: none} carries its one-line
  * reason. Pure.
  */
-final class DevinField {
+final class ReasonField {
 
-    private DevinField() {
+    private ReasonField() {
     }
 
     /**

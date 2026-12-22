@@ -59,7 +59,6 @@ class SessionDigestTest {
         assertEquals(3, digest.path("mostReadCount").asInt());
         assertEquals(1, digest.path("malformedLines").asInt());
         assertTrue(digest.path("reportFound").asBoolean());
-        assertTrue(digest.path("missingDevinLine").asBoolean());
         assertTrue(digest.path("missingHooksLine").asBoolean());
         assertEquals(200, digest.path("reportHead").asString().length());
         assertTrue(digest.path("reportHead").asString().startsWith("status: done"));
@@ -78,7 +77,6 @@ class SessionDigestTest {
         assertEquals(129, digest.path("tokens").path("total").asLong());
         assertEquals("claude-sonnet-5-5", digest.path("model").asString());
         assertEquals(100, digest.path("wallClockSec").asLong());
-        assertFalse(digest.path("missingDevinLine").asBoolean());
         assertFalse(digest.path("missingHooksLine").asBoolean());
         assertEquals(0, digest.path("mvnTest").asInt());
         assertEquals(0, digest.path("malformedLines").asInt());
@@ -94,7 +92,6 @@ class SessionDigestTest {
         assertFalse(digest.path("reportFound").asBoolean(), "the last assistant block is a Bash call, not a report");
         assertFalse(digest.path("claimsVerifyPass").asBoolean(), "text before a later tool call is not the report");
         assertFalse(digest.path("claimWithoutVerify").asBoolean());
-        assertFalse(digest.path("missingDevinLine").asBoolean(), "no report, nothing to be missing from");
         assertEquals("", digest.path("description").asString(), "no meta file");
         assertEquals(3, digest.path("turns").asInt());
     }
@@ -109,7 +106,6 @@ class SessionDigestTest {
         assertEquals(0, digest.path("verifyPassed").asInt());
         assertTrue(digest.path("claimsVerifyPass").asBoolean(), "plain-text final report");
         assertTrue(digest.path("claimWithoutVerify").asBoolean());
-        assertFalse(digest.path("missingDevinLine").asBoolean());
     }
 
     @Test
@@ -169,14 +165,14 @@ class SessionDigestTest {
     }
 
     @Test
-    void factsLineIsParsedLikeTheDevinAndHooksLines() throws Exception {
+    void factsLineIsParsedLikeTheHooksLine() throws Exception {
         JsonNode wrong = SessionDigest.digest("sess-1", worker("sess-1", "afacts"));
         assertFalse(wrong.path("missingFactsLine").asBoolean());
         assertEquals("wrong host-access: ssh printed Permission denied", wrong.path("factsLine").asString());
         assertTrue(wrong.path("factsWrong").asBoolean());
 
         JsonNode none = SessionDigest.digest("sess-1", worker("sess-1", "apass"));
-        assertTrue(none.path("missingFactsLine").asBoolean(), "apass reports devin and hooks but no facts");
+        assertTrue(none.path("missingFactsLine").asBoolean(), "apass reports hooks but no facts");
         assertEquals("", none.path("factsLine").asString());
         assertFalse(none.path("factsWrong").asBoolean());
 

@@ -22,7 +22,7 @@ class ReasonFieldLintTest {
             |---|---|---|---|---|---|---|
             | T-A | a | - | ready | - | mvn | reviewer: none |
             | T-B | b | - | ready | - | mvn | reviewer: none (nothing to review) |
-            | T-C | c | - | ready | - | mvn | devin: none |
+            | T-C | c | - | ready | - | mvn | auditor: none |
             """;
 
     private record Stub(CoordSettings settings) implements CoordPlanLint.Environment {
@@ -67,9 +67,9 @@ class ReasonFieldLintTest {
 
     @Test
     void anotherFieldNameChecksThatField() {
-        List<Finding> findings = CoordPlanLint.lint(CoordPlan.parse(PLAN), new Stub(field("devin")));
+        List<Finding> findings = CoordPlanLint.lint(CoordPlan.parse(PLAN), new Stub(field("auditor")));
 
-        assertEquals(List.of("devin-reason-missing"), codes(findings), findings.toString());
+        assertEquals(List.of("auditor-reason-missing"), codes(findings), findings.toString());
         assertEquals(true, findings.get(0).detail().contains("T-C"), findings.toString());
     }
 

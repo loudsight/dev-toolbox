@@ -33,7 +33,7 @@ import picocli.CommandLine.Parameters;
  * ({@link CoordPlanLint#WARNINGS}) go to stderr as {@code warning: line N: code: detail} and do not fail the check.
  * Task tags ({@code serves}, {@code class}, {@code why}) are checked against the objective ids declared in the
  * {@code coord.objectives} and {@code coord.roadmap} documents; a malformed {@code coord.*} setting exits 2. A plan over {@code coord.plan.max-bytes} (default 40000) is a defect
- * ({@code plan-too-large}). A ready row that says {@code devin: none} must give the one-line reason in its next
+ * ({@code plan-too-large}). A ready row that says {@code reviewer: none} must give the one-line reason in its next
  * action. Read-only; the parser it uses ({@link CoordPlan}) is the one {@code coord-close-row} edits through.
  *
  */

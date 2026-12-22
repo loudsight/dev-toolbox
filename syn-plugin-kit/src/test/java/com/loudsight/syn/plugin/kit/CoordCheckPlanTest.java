@@ -286,8 +286,8 @@ class CoordCheckPlanTest {
         assertTrue(result.stderr().contains("absent.md"), result.stderr());
     }
 
-    private static final String DEVIN_NONE_DEFECT = "devin-reason-missing: T-A says 'devin: none' with no reason "
-            + "in its next action: write devin: none (<one-line reason>)";
+    private static final String REASON_NONE_DEFECT = "reviewer-reason-missing: T-A says 'reviewer: none' with no reason "
+            + "in its next action: write reviewer: none (<one-line reason>)";
 
     private static final String GUARD_HEAD = """
             # Coordinator task table
@@ -309,9 +309,9 @@ class CoordCheckPlanTest {
             |---|---|---|---|
             """;
 
-    /** The reason-field rule is off by default; these tests switch it on for the field {@code devin}. */
+    /** The reason-field rule is off by default; these tests switch it on for the field {@code reviewer}. */
     private static void reasonFieldOn(Path root) throws IOException {
-        Fixtures.write(root.resolve(".syn/config.properties"), "coord.reason-field=devin\n");
+        Fixtures.write(root.resolve(".syn/config.properties"), "coord.reason-field=reviewer\n");
     }
 
     private static Path guardPlan(Path root, String items, String... rows) throws IOException {
@@ -454,40 +454,40 @@ class CoordCheckPlanTest {
     }
 
     @Test
-    void aReadyLegacyRowWithBareDevinNoneIsRefused(@TempDir Path root) throws Exception {
-        Result result = legacyAction(root, "devin: none");
+    void aReadyLegacyRowWithBareReasonNoneIsRefused(@TempDir Path root) throws Exception {
+        Result result = legacyAction(root, "reviewer: none");
 
         assertEquals(1, result.exit(), result.stderr());
-        assertEquals(List.of("line 8: " + DEVIN_NONE_DEFECT), lines(result), result.stdout());
+        assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(result), result.stdout());
     }
 
     @Test
-    void aReadyPointerRowWithBareDevinNoneIsRefused(@TempDir Path root) throws Exception {
-        Result result = pointerAction(root, "devin: none");
+    void aReadyPointerRowWithBareReasonNoneIsRefused(@TempDir Path root) throws Exception {
+        Result result = pointerAction(root, "reviewer: none");
 
         assertEquals(1, result.exit(), result.stderr());
-        assertEquals(List.of("line 8: " + DEVIN_NONE_DEFECT), lines(result), result.stdout());
+        assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(result), result.stdout());
     }
 
     @Test
-    void aPointerRowWithBareDevinNoneInBothPlacesIsReportedOnce(@TempDir Path root) throws Exception {
+    void aPointerRowWithBareReasonNoneInBothPlacesIsReportedOnce(@TempDir Path root) throws Exception {
         reasonFieldOn(root);
-        Fixtures.write(root.resolve("entries/T-A.md"), entry("-", "devin: none"));
+        Fixtures.write(root.resolve("entries/T-A.md"), entry("-", "reviewer: none"));
         Path plan = Fixtures.write(root.resolve("plan.md"), POINTER_HEAD
                 .replace("| id | status | sha | entry |", "| id | status | sha | entry | next action |")
                 .replace("|---|---|---|---|", "|---|---|---|---|---|")
-                + "| T-A | ready | - | entries/T-A.md | devin: none |\n");
+                + "| T-A | ready | - | entries/T-A.md | reviewer: none |\n");
 
         Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
 
         assertEquals(1, result.exit(), result.stderr());
-        assertEquals(List.of("line 8: " + DEVIN_NONE_DEFECT), lines(result), result.stdout());
+        assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(result), result.stdout());
     }
 
     @Test
-    void aReadyRowWithADevinNoneReasonPassesInBothTableShapes(@TempDir Path root) throws Exception {
-        Result legacy = legacyAction(root, "devin: none (sign-in and secrets)");
-        Result pointer = pointerAction(root, "devin: none (sign-in and secrets)");
+    void aReadyRowWithAReasonNoneReasonPassesInBothTableShapes(@TempDir Path root) throws Exception {
+        Result legacy = legacyAction(root, "reviewer: none (sign-in and secrets)");
+        Result pointer = pointerAction(root, "reviewer: none (sign-in and secrets)");
 
         assertEquals("", legacy.stdout());
         assertEquals(0, legacy.exit(), legacy.stderr());
@@ -496,7 +496,7 @@ class CoordCheckPlanTest {
     }
 
     @Test
-    void aReadyRowWithNoDevinFieldPasses(@TempDir Path root) throws Exception {
+    void aReadyRowWithNoReasonFieldPasses(@TempDir Path root) throws Exception {
         Result legacy = legacyAction(root, "dispatch");
         Result pointer = pointerAction(root, "dispatch");
 
@@ -507,11 +507,11 @@ class CoordCheckPlanTest {
     }
 
     @Test
-    void aBlockedRowWithBareDevinNonePassesInBothTableShapes(@TempDir Path root) throws Exception {
+    void aBlockedRowWithBareReasonNonePassesInBothTableShapes(@TempDir Path root) throws Exception {
         Path legacyPlan = guardPlan(root, "- [ ] item (src; 2026-11-25)",
-                guardRow("T-A", "blocked", "devin: none", "-"));
+                guardRow("T-A", "blocked", "reviewer: none", "-"));
         Result legacy = Fixtures.run(new CoordCheckPlan(), root, legacyPlan.toString());
-        Path pointerFile = pointerPlan(root, "blocked", entry("-", "devin: none"));
+        Path pointerFile = pointerPlan(root, "blocked", entry("-", "reviewer: none"));
         Result pointer = Fixtures.run(new CoordCheckPlan(), root, pointerFile.toString());
 
         assertEquals("", legacy.stdout());
@@ -521,8 +521,8 @@ class CoordCheckPlanTest {
     }
 
     @Test
-    void bareDevinNoneInTheGoalSectionOnlyPasses(@TempDir Path root) throws Exception {
-        Path plan = pointerPlan(root, "ready", entry("devin: none", "wait"));
+    void bareReasonNoneInTheGoalSectionOnlyPasses(@TempDir Path root) throws Exception {
+        Path plan = pointerPlan(root, "ready", entry("reviewer: none", "wait"));
 
         Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
 
@@ -531,73 +531,73 @@ class CoordCheckPlanTest {
     }
 
     @Test
-    void devinNoneSpellingsAreJudgedInALegacyNextAction(@TempDir Path root) throws Exception {
+    void reasonNoneSpellingsAreJudgedInALegacyNextAction(@TempDir Path root) throws Exception {
         for (String action : List.of(
-                "devin: none (sign-in and secrets)",
-                "devin: none (security: includes the /admin change). More text",
-                "devin: none (security (admin) path)",
-                "`devin: none` (deploy)",
-                "Devin: NONE (sign-in and secrets)",
-                "devin: read",
-                "devin: edit",
-                "devin: nonexistent",
-                "devin: none\\|read\\|edit",
-                "`devin: none|read|edit`")) {
+                "reviewer: none (sign-in and secrets)",
+                "reviewer: none (security: includes the /admin change). More text",
+                "reviewer: none (security (admin) path)",
+                "`reviewer: none` (deploy)",
+                "Reviewer: NONE (sign-in and secrets)",
+                "reviewer: read",
+                "reviewer: edit",
+                "reviewer: nonexistent",
+                "reviewer: none\\|read\\|edit",
+                "`reviewer: none|read|edit`")) {
             Result result = legacyAction(root, action);
 
             assertEquals("", result.stdout(), action);
             assertEquals(0, result.exit(), action + ": " + result.stderr());
         }
         for (String action : List.of(
-                "devin: none",
-                "devin: none.",
-                "devin: none. Evidence: x",
-                "devin: none ()",
-                "devin: none ( )",
-                "Devin: NONE")) {
+                "reviewer: none",
+                "reviewer: none.",
+                "reviewer: none. Evidence: x",
+                "reviewer: none ()",
+                "reviewer: none ( )",
+                "Reviewer: NONE")) {
             Result result = legacyAction(root, action);
 
             assertEquals(1, result.exit(), action);
-            assertEquals(List.of("line 8: " + DEVIN_NONE_DEFECT), lines(result), action + ": " + result.stdout());
+            assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(result), action + ": " + result.stdout());
         }
     }
 
     @Test
-    void devinNoneMultilineSpellingsAreJudgedInAPointerNextAction(@TempDir Path root) throws Exception {
-        Result wrapped = pointerAction(root, "devin: none (security and trust-boundary\ndesign)");
-        Result split = pointerAction(root, "devin: none\n(reason)");
-        Result template = pointerAction(root, "devin: none|read|edit");
+    void reasonNoneMultilineSpellingsAreJudgedInAPointerNextAction(@TempDir Path root) throws Exception {
+        Result wrapped = pointerAction(root, "reviewer: none (security and trust-boundary\ndesign)");
+        Result split = pointerAction(root, "reviewer: none\n(reason)");
+        Result template = pointerAction(root, "reviewer: none|read|edit");
 
         assertEquals("", wrapped.stdout());
         assertEquals(0, wrapped.exit(), wrapped.stderr());
         assertEquals(1, split.exit(), split.stderr());
-        assertEquals(List.of("line 8: " + DEVIN_NONE_DEFECT), lines(split), split.stdout());
+        assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(split), split.stdout());
         assertEquals("", template.stdout());
         assertEquals(0, template.exit(), template.stderr());
     }
 
     @Test
     void aPointerNextActionHeadingIsMatchedIgnoringCase(@TempDir Path root) throws Exception {
-        String lowercase = entry("-", "devin: none").replace("## Next action", "## next action");
+        String lowercase = entry("-", "reviewer: none").replace("## Next action", "## next action");
         Path plan = pointerPlan(root, "ready", lowercase);
 
         Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
 
         assertEquals(1, result.exit(), result.stderr());
-        assertEquals(List.of("line 8: " + DEVIN_NONE_DEFECT), lines(result), result.stdout());
+        assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(result), result.stdout());
     }
 
     @Test
-    void aRowWithAnyBareDevinNoneIsReportedOnce(@TempDir Path root) throws Exception {
-        Result result = legacyAction(root, "devin: none (deploy). Then devin: none");
+    void aRowWithAnyBareReasonNoneIsReportedOnce(@TempDir Path root) throws Exception {
+        Result result = legacyAction(root, "reviewer: none (deploy). Then reviewer: none");
 
         assertEquals(1, result.exit(), result.stderr());
-        assertEquals(List.of("line 8: " + DEVIN_NONE_DEFECT), lines(result), result.stdout());
+        assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(result), result.stdout());
     }
 
     @Test
-    void withoutTheReasonFieldSettingABareDevinNoneIsNotADefect(@TempDir Path root) throws Exception {
-        Path plan = guardPlan(root, "- [ ] item (src; 2026-11-25)", guardRow("T-A", "ready", "devin: none", "-"));
+    void withoutTheReasonFieldSettingABareReasonNoneIsNotADefect(@TempDir Path root) throws Exception {
+        Path plan = guardPlan(root, "- [ ] item (src; 2026-11-25)", guardRow("T-A", "ready", "reviewer: none", "-"));
         Files.delete(root.resolve(".syn/config.properties"));
 
         Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());

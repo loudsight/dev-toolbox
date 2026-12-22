@@ -228,16 +228,16 @@ public final class CoordPlanLint {
                 runningTree(table, row, id, environment, findings);
             }
             if ("ready".equals(status)) {
-                devinReason(table, row, id, environment.settings(), findings);
+                reasonFieldCheck(table, row, id, environment.settings(), findings);
             }
         }
     }
 
     /** A legacy row records the field in its next-action cell; a pointer row's entry text is checked in EntryFiles. */
-    private static void devinReason(CoordPlan.Table table, CoordPlan.Row row, String id, CoordSettings settings,
+    private static void reasonFieldCheck(CoordPlan.Table table, CoordPlan.Row row, String id, CoordSettings settings,
             List<Finding> findings) {
         if (table.column("entry") < 0) {
-            DevinField.lint(settings, row.line(), id, row.cell(table, "next action").orElse(""), findings);
+            ReasonField.lint(settings, row.line(), id, row.cell(table, "next action").orElse(""), findings);
         }
     }
 
