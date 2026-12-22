@@ -1,10 +1,12 @@
 package com.loudsight.syn.cli;
 
+import com.loudsight.syn.core.DirLock;
 import com.loudsight.syn.core.SynConfig;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 
@@ -17,6 +19,9 @@ import java.time.ZoneOffset;
 final class UsageLog {
 
     static final String DEFAULT_FILE = ".syn/usage.tsv";
+
+    /** A lock this old was left by a killed process: every holder has it for milliseconds. */
+    private static final Duration LOCK_STALE_AFTER = Duration.ofSeconds(10);
 
     private UsageLog() {
     }
@@ -32,12 +37,11 @@ final class UsageLog {
 
     static void append(Path file, LocalDate date, String command, int exit) {
         try {
-            Path parent = file.toAbsolutePath().getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
+            byte[] line = (date + "\t" + command.replaceAll("[\\t\\r\\n]", " ") + "\t" + exit + "\n").getBytes(StandardCharsets.UTF_8);
+            // the compaction of this file takes the same lock, so it never removes a file that is open here; acquire makes the parent
+            try (DirLock _ = DirLock.acquire(file.toAbsolutePath().resolveSibling(file.getFileName() + ".lock"), LOCK_STALE_AFTER)) {
+                Files.write(file, line, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             }
-            Files.write(file, (date + "\t" + command.replaceAll("[\\t\\r\\n]", " ") + "\t" + exit + "\n").getBytes(StandardCharsets.UTF_8),
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (java.io.IOException | RuntimeException ignored) {
             // best effort
         }
