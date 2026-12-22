@@ -46,7 +46,8 @@ import tools.jackson.databind.node.ObjectNode;
  * passed. Zero model tokens.
  *
  * <p>Ledger {@code .syn/review-ledger.tsv}: {@code reviewedAt, session, workers, weighted, raw}, one row per session
- * reviewed; a dry run writes nothing.
+ * reviewed; a dry run writes nothing. By default only findings that qualify for the owner ({@link CoordReviewQualify})
+ * are printed and left pending; otherwise the sessions are ledgered as {@code accepted} with an auto-accept decision row.
  */
 @Command(name = "coord-review-previous", mixinStandardHelpOptions = true,
         description = "start-of-round packet: weighted tokens of every finished session since the last review — use when starting a /coordinate round",
@@ -64,6 +65,8 @@ public final class CoordReviewPrevious implements SynCommand {
     private static final int MAX_SESSION_LINES = 6;
     private static final long NEAR_COMPACTION = 190_000;
     private static final String PENDING = "pending";
+    private static final String ACCEPTED = "accepted";
+    static final String AUTO_NOTE = "auto-accept: nothing qualified";
     private static final String HEADER = "# reviewedAt\tsession\tworkers\tweighted\traw\tstate\n";
     private static final String PREFIX = "coord-review-previous: ";
 
@@ -78,6 +81,9 @@ public final class CoordReviewPrevious implements SynCommand {
 
     @Option(names = "--force", description = "Ad hoc: review now even when not due")
     private boolean force;
+
+    @Option(names = "--full", description = "Print the full diagnostic packet and leave every session pending for --record-decision (default: only qualifying items; the rest is auto-accepted)")
+    private boolean full;
 
     @Option(names = "--record-decision", paramLabel = "accept|reject", description = "Record the owner's verdict on the ledgered session named by --session (and --note); reviews nothing")
     private @Nullable String decision;
@@ -130,21 +136,52 @@ public final class CoordReviewPrevious implements SynCommand {
         List<ObjectNode> digests = digestAll(candidates);
         Set<String> ids = candidates.stream().map(s -> String.valueOf(s.getFileName())).collect(Collectors.toSet());
         List<String[]> prior = rows.stream().filter(row -> !ids.contains(row[1])).toList();
+        if (!full) {
+            return quiet(context, ledger, rows, candidates, digests, prior, now);
+        }
         Path planPath = plan != null ? plan : context.repoRoot().resolve(CoordSettings.of(SynConfig.load(context.repoRoot())::get).plan());
         packet(candidates, digests, live, extras(context, candidates, digests, prior),
                 CoordReviewLanded.read(context.repoRoot(), planPath)).forEach(line -> context.out().println(line));
         if (!context.dryRun()) {
-            persist(context, ledger, rows, candidates, digests, now);
+            persist(context, ledger, rows, candidates, digests, now, PENDING);
+        }
+        return ExitCodes.OK;
+    }
+
+    /**
+     * The default review: only what qualifies for the owner is printed (and left pending); otherwise every session is
+     * ledgered as reviewed with an auto-accept decision, nothing is pending and no packet is raised. A dry run writes nothing.
+     */
+    private int quiet(Context context, Path ledger, List<String[]> rows, List<Path> candidates, List<ObjectNode> digests, List<String[]> prior, Instant now) {
+        List<String> items = CoordReviewQualify.items(CoordReviewQualify.Settings.of(SynConfig.load(context.repoRoot())), digests, prior);
+        long[] all = totals(digests);
+        if (items.isEmpty()) {
+            context.out().println(String.format(Locale.ROOT, PREFIX + "%s: nothing qualified (%d session%s, %d agents, weighted %s)",
+                    context.dryRun() ? "would auto-accept" : "auto-accept", candidates.size(), candidates.size() == 1 ? "" : "s", digests.size(),
+                    SessionUsage.tokens(all[0])));
+            if (!context.dryRun()) {
+                persist(context, ledger, rows, candidates, digests, now, ACCEPTED);
+                candidates.forEach(c -> CoordReviewDecision.append(ledger, String.valueOf(c.getFileName()), "accept", AUTO_NOTE, now));
+            }
+            return ExitCodes.OK;
+        }
+        List<String> shown = items.stream().limit(CoordReviewQualify.MAX_LINES - 1).toList();
+        context.out().println(String.format(Locale.ROOT, "owner review: %d item%s over %d session%s (weighted %s)", items.size(),
+                items.size() == 1 ? "" : "s", candidates.size(), candidates.size() == 1 ? "" : "s", SessionUsage.tokens(all[0])));
+        shown.forEach(line -> context.out().println(line));
+        if (!context.dryRun()) {
+            persist(context, ledger, rows, candidates, digests, now, PENDING);
         }
         return ExitCodes.OK;
     }
 
     /** Persists the digests and ledgers the sessions not yet in the ledger (a re-printed pending session is not ledgered twice). */
-    private static void persist(Context context, Path ledger, List<String[]> rows, List<Path> candidates, List<ObjectNode> digests, Instant now) {
+    private static void persist(Context context, Path ledger, List<String[]> rows, List<Path> candidates, List<ObjectNode> digests, Instant now,
+            String state) {
         Path digestFile = context.repoRoot().resolve(SynConfig.load(context.repoRoot()).get(DigestRecord.FILE_KEY).orElse(DigestRecord.DEFAULT_FILE));
         DigestRecord.record(digestFile, digests);
         Set<String> ledgered = rows.stream().map(row -> row[1]).collect(Collectors.toSet());
-        append(ledger, candidates.stream().filter(s -> !ledgered.contains(String.valueOf(s.getFileName()))).toList(), digests, now);
+        append(ledger, candidates.stream().filter(s -> !ledgered.contains(String.valueOf(s.getFileName()))).toList(), digests, now, state);
     }
 
     /** Ledgered sessions marked pending whose owner verdict ({@code --record-decision}) is not yet recorded: their packet is re-printed. */
@@ -245,7 +282,7 @@ public final class CoordReviewPrevious implements SynCommand {
         }
     }
 
-    private static void append(Path ledger, List<Path> sessions, List<ObjectNode> digests, Instant now) {
+    private static void append(Path ledger, List<Path> sessions, List<ObjectNode> digests, Instant now, String state) {
         StringBuilder text = new StringBuilder();
         if (!Files.isRegularFile(ledger)) {
             text.append(HEADER);
@@ -254,7 +291,7 @@ public final class CoordReviewPrevious implements SynCommand {
             String id = String.valueOf(sessionDir.getFileName());
             List<ObjectNode> own = digests.stream().filter(d -> id.equals(d.path("session").asString(""))).toList();
             long[] totals = totals(own);
-            text.append(String.format(Locale.ROOT, "%s\t%s\t%d\t%d\t%d\t%s%n", now, id, own.size(), totals[0], totals[1], PENDING));
+            text.append(String.format(Locale.ROOT, "%s\t%s\t%d\t%d\t%d\t%s%n", now, id, own.size(), totals[0], totals[1], state));
         }
         try {
             Files.createDirectories(Objects.requireNonNull(ledger.getParent()));

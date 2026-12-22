@@ -19,6 +19,8 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.io.TempDir;
 
 class CoordReviewPreviousTest {
@@ -60,12 +62,28 @@ class CoordReviewPreviousTest {
                 java.nio.file.StandardOpenOption.APPEND);
     }
 
+    /** The full diagnostic packet (--full): the pre-quiet behaviour these tests cover. */
     private static Result run(Path root, Path projects, boolean dryRun, String... extra) throws Exception {
+        String[] args = new String[extra.length + 3];
+        args[0] = "--full";
+        args[1] = "--transcripts";
+        args[2] = projects.toString();
+        System.arraycopy(extra, 0, args, 3, extra.length);
+        return Fixtures.run(new CoordReviewPrevious(), root, List.of(), dryRun, args);
+    }
+
+    /** The default review: only qualifying items reach the owner. */
+    private static Result quiet(Path root, Path projects, boolean dryRun, String... extra) throws Exception {
         String[] args = new String[extra.length + 2];
         args[0] = "--transcripts";
         args[1] = projects.toString();
         System.arraycopy(extra, 0, args, 2, extra.length);
         return Fixtures.run(new CoordReviewPrevious(), root, List.of(), dryRun, args);
+    }
+
+    private static void settings(Path root, String properties) throws IOException {
+        Files.createDirectories(root.resolve(".syn"));
+        Files.writeString(root.resolve(".syn/config.properties"), properties);
     }
 
     /** The folder Claude Code would use under {@code home} for a session started in {@code startedIn}. */
@@ -92,8 +110,8 @@ class CoordReviewPreviousTest {
         Result all;
         Result one;
         try {
-            all = Fixtures.run(new CoordReviewPrevious(), repo, List.of(), true);
-            one = Fixtures.run(new CoordReviewPrevious(), repo, List.of(), true, "--session", "inworksp", "--quiet-minutes", "0");
+            all = Fixtures.run(new CoordReviewPrevious(), repo, List.of(), true, "--full");
+            one = Fixtures.run(new CoordReviewPrevious(), repo, List.of(), true, "--full", "--session", "inworksp", "--quiet-minutes", "0");
         } finally {
             System.setProperty("user.home", realHome);
         }
@@ -417,5 +435,109 @@ class CoordReviewPreviousTest {
         assertTrue(result.stdout().lines().filter(l -> l.startsWith("top ")).count() == 5);
         String first = result.stdout().lines().findFirst().orElse("");
         assertTrue(first.indexOf("weighted") < first.indexOf("raw"), first);
+    }
+
+    @Test
+    void nothingQualifyingIsAutoAcceptedWithNoPacketAndNothingPending(@TempDir Path root, @TempDir Path projects) throws Exception {
+        session(projects, "done0001", 120);
+        settings(root, "review.cost-threshold=1000\n");
+
+        Result result = quiet(root, projects, false);
+
+        assertEquals("coord-review-previous: auto-accept: nothing qualified (1 session, 2 agents, weighted 300)", result.stdout().strip());
+        List<String> ledger = Files.readAllLines(ledger(root));
+        assertTrue(ledger.stream().anyMatch(l -> l.contains("done0001") && l.endsWith("\taccepted")), ledger.toString());
+        assertTrue(ledger.stream().anyMatch(l -> l.contains("done0001\tdecision\taccept\t" + CoordReviewPrevious.AUTO_NOTE)), ledger.toString());
+        assertTrue(quiet(root, projects, false).stdout().contains("skip, "), "no pending packet is re-printed");
+        assertEquals(2, Files.readAllLines(root.resolve(DigestRecord.DEFAULT_FILE)).size());
+    }
+
+    @Test
+    void autoAcceptDryRunWritesNothing(@TempDir Path root, @TempDir Path projects) throws Exception {
+        session(projects, "done0001", 120);
+
+        Result result = quiet(root, projects, true);
+
+        assertTrue(result.stdout().contains("would auto-accept: nothing qualified"), result.stdout());
+        assertFalse(Files.exists(ledger(root)));
+        assertFalse(Files.exists(root.resolve(DigestRecord.DEFAULT_FILE)));
+    }
+
+    @Test
+    void sessionOverTheStopRuleQualifiesAndStaysPending(@TempDir Path root, @TempDir Path projects) throws Exception {
+        session(projects, "done0001", 120);
+        settings(root, "review.cost-threshold=250\n");
+
+        Result result = quiet(root, projects, false);
+
+        assertTrue(result.stdout().startsWith("owner review: 1 item over 1 session"), result.stdout());
+        assertTrue(result.stdout().contains("stop rule: done0001 300 > 250 weighted; propose: "), result.stdout());
+        assertTrue(result.stdout().lines().count() <= CoordReviewQualify.MAX_LINES);
+        assertTrue(Files.readString(ledger(root)).contains("\tpending"));
+        assertTrue(quiet(root, projects, false).stdout().startsWith("owner review:"), "re-raised until decided");
+    }
+
+    @Test
+    void regressionOverTheFactorQualifiesWithTheNumber(@TempDir Path root, @TempDir Path projects) throws Exception {
+        session(projects, "done0001", 120);
+        Files.createDirectories(root.resolve(".syn"));
+        Files.writeString(ledger(root), """
+                2026-01-02T00:00:00Z\ts2\t2\t100\t1
+                2026-01-03T00:00:00Z\ts3\t2\t100\t1
+                """);
+
+        Result result = quiet(root, projects, true, "--force");
+
+        assertTrue(result.stdout().contains("regression: 300/session vs mean 100 of last 2 reviews (x3.0, limit x1.5); top done0001 300"), result.stdout());
+    }
+
+    @Test
+    void regressionUnderTheConfiguredFactorIsAutoAccepted(@TempDir Path root, @TempDir Path projects) throws Exception {
+        session(projects, "done0001", 120);
+        settings(root, "review.regression-factor=4\n");
+        Files.writeString(ledger(root), "2026-01-02T00:00:00Z\ts2\t2\t100\t1\n");
+
+        Result result = quiet(root, projects, true, "--force");
+
+        assertTrue(result.stdout().contains("would auto-accept"), result.stdout());
+    }
+
+    private static ObjectNode digest(String session, boolean claim, int denials, int hookBlocks) {
+        ObjectNode node = JsonMapper.builder().build().createObjectNode();
+        node.put("session", session);
+        node.put("weighted", 100);
+        node.put("claimWithoutVerify", claim);
+        node.put("denials", denials);
+        node.put("hookBlocks", hookBlocks);
+        return node;
+    }
+
+    private static List<String> items(List<ObjectNode> digests) {
+        return CoordReviewQualify.items(CoordReviewQualify.Settings.of(key -> null), digests, List.of());
+    }
+
+    @Test
+    void claimWithoutVerifyQualifiesOnlyWhenTiedToRepeatedSessionsWithARule() {
+        assertEquals(List.of(), items(List.of(digest("aaaaaaaa1", true, 0, 0), digest("bbbbbbbb1", true, 0, 0), digest("cccccccc1", false, 0, 0))));
+
+        List<String> items = items(List.of(digest("aaaaaaaa1", true, 0, 0), digest("bbbbbbbb1", true, 0, 0), digest("cccccccc1", true, 0, 0)));
+
+        assertEquals(1, items.size());
+        assertTrue(items.getFirst().startsWith("claim-no-verify in 3 sessions (aaaaaaaa, bbbbbbbb, cccccccc); propose: "), items.getFirst());
+    }
+
+    @Test
+    void denialsQualifyOnlyAboveTheMinimumInRepeatedSessions() {
+        assertEquals(List.of(), items(List.of(digest("aaaaaaaa1", false, 4, 0), digest("bbbbbbbb1", false, 4, 0), digest("cccccccc1", false, 4, 0))));
+
+        List<String> items = items(List.of(digest("aaaaaaaa1", false, 5, 0), digest("bbbbbbbb1", false, 9, 0), digest("cccccccc1", false, 5, 0)));
+
+        assertEquals(1, items.size());
+        assertTrue(items.getFirst().startsWith("denials >= 5 in 3 sessions"), items.getFirst());
+    }
+
+    @Test
+    void packetWideCountersNeverQualifyAlone() {
+        assertEquals(List.of(), items(List.of(digest("aaaaaaaa1", false, 0, 500), digest("bbbbbbbb1", false, 0, 500))));
     }
 }
