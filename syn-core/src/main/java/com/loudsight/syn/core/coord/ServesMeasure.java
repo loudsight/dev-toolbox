@@ -33,14 +33,26 @@ public record ServesMeasure(LocalDate today, OptionalInt windowDays, int total, 
     /** Measures {@code ledger} over the window ending {@code today}. */
     public static ServesMeasure of(LandedLedger ledger, ObjectiveRegistry registry, LocalDate today,
             OptionalInt windowDays) {
-        List<LandedLedger.Line> inWindow = ledger.landed().stream()
-                .filter(line -> !line.date().isAfter(today))
-                .filter(line -> windowDays.isEmpty() || line.date().isAfter(today.minusDays(windowDays.getAsInt())))
-                .toList();
+        List<LandedLedger.Line> inWindow = inWindow(ledger, today, windowDays);
         int outcome = (int) inWindow.stream()
                 .filter(line -> line.servesIds().stream().anyMatch(registry::isOutcome))
                 .count();
         return new ServesMeasure(today, windowDays, inWindow.size(), outcome, counts(inWindow));
+    }
+
+    private static List<LandedLedger.Line> inWindow(LandedLedger ledger, LocalDate today, OptionalInt windowDays) {
+        return ledger.landed().stream()
+                .filter(line -> !line.date().isAfter(today))
+                .filter(line -> windowDays.isEmpty() || line.date().isAfter(today.minusDays(windowDays.getAsInt())))
+                .toList();
+    }
+
+    /**
+     * The landed entries in the window closed with {@code --serves none --reason}: counted apart from the untagged
+     * ones (old lines with {@code -}), both of which are in {@link #nonOutcome()}.
+     */
+    public static List<LandedLedger.Line> excused(LandedLedger ledger, LocalDate today, OptionalInt windowDays) {
+        return inWindow(ledger, today, windowDays).stream().filter(LandedLedger.Line::excused).toList();
     }
 
     private static List<ObjectiveCount> counts(List<LandedLedger.Line> lines) {

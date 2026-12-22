@@ -34,7 +34,8 @@ import picocli.CommandLine.Parameters;
 
 /**
  * Adds one {@code ready} entry to the coordinator plan ({@link EntryAdd}): the row goes after the entries table's last
- * row, every other byte kept. An entry with no {@code --class} or no {@code --serves} is not written as a row; it is
+ * row, every other byte kept. An entry with no {@code --serves} is refused (exit 4, listing the valid ids); one with no
+ * {@code --class} is not written as a row; it is
  * parked as an Open item in the {@link Backlog} instead and the command exits 4. Other refusals (an id in the plan or
  * the backlog, unresolved serves id, enabler or expedite without a checkable why, unknown module path, a header without
  * the tag columns, the file to write dirty in kb or changed since it was read) exit 4 naming the fix; malformed
@@ -160,7 +161,7 @@ public final class CoordAddEntry implements SynCommand {
         Report report = report(outcome, mutate, commitKb(kb, outcome, target, entryFile, mutate), entryFile, target);
         context.out().emit(report, human(report));
         if (outcome.kind() == EntryAdd.Kind.PARKED) {
-            context.out().errorln(NAME + ": REFUSED, " + id + " names no objective or class (--serves and --class); "
+            context.out().errorln(NAME + ": REFUSED, " + id + " names no class (--class); "
                     + (mutate ? "parked as an Open item in the backlog"
                             : "would park it as an Open item in the backlog (with --apply)"));
             return ExitCodes.REFUSED;

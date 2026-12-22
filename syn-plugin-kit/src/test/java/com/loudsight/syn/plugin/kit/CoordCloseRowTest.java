@@ -106,8 +106,13 @@ class CoordCloseRowTest {
         return close(new CoordCloseRow(), args);
     }
 
+    /** Fixture rows mostly carry no serves tag; they close with the explicit excuse unless the test passes --serves. */
     private Result close(CoordCloseRow command, String... args) throws Exception {
         List<String> all = new ArrayList<>(List.of(args));
+        if (!all.contains("--serves") && !all.contains("--bare")) {
+            all.addAll(List.of("--serves", "none", "--reason", "fixture"));
+        }
+        all.remove("--bare");
         all.add("--plan");
         all.add(planFile.toString());
         return Fixtures.run(command, main, all.toArray(String[]::new));
@@ -697,7 +702,8 @@ class CoordCloseRowTest {
         String sha = commit("work.txt", "w\n", "T-A: work");
         writePlan("-", sha);
         CoordCloseRow command = new CoordCloseRow();
-        new CommandLine(command).parseArgs("T-A", "--sha", sha, "--plan", planFile.toString());
+        new CommandLine(command).parseArgs("T-A", "--sha", sha, "--plan", planFile.toString(),
+                "--serves", "none", "--reason", "fixture");
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         SynContext context = new SynContext(main, true, false,
@@ -773,13 +779,50 @@ class CoordCloseRowTest {
     }
 
     @Test
-    void aRowWithoutServesIsLedgeredWithADash() throws Exception {
+    void aLandedRowWithoutServesIsRefusedWithExitFourAndNothingWritten() throws Exception {
+        String sha = ledgerSetUp();
+        writePlan(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| - |"));
+        String planBefore = plan();
+
+        Result result = close("T-A", "--sha", sha, "--today", "2026-11-20", "--apply", "--bare");
+
+        assertEquals(4, result.exit(), result.stderr());
+        assertTrue(result.stderr().contains("--serves none --reason"), result.stderr());
+        assertEquals(planBefore, plan());
+        assertFalse(Files.exists(ledger));
+    }
+
+    @Test
+    void aDryRunOfAnUntaggedLandedRowIsRefusedToo() throws Exception {
+        String sha = ledgerSetUp();
+        writePlan(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| none |"));
+
+        Result result = close("T-A", "--sha", sha, "--today", "2026-11-20", "--bare");
+
+        assertEquals(4, result.exit(), result.stderr());
+    }
+
+    @Test
+    void serveNoneWithAReasonLedgersTheExcuse() throws Exception {
         String sha = ledgerSetUp();
         writePlan(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| - |"));
 
-        close("T-A", "--sha", sha, "--today", "2026-11-20", "--apply");
+        Result result = close("T-A", "--sha", sha, "--today", "2026-11-20", "--apply", "--serves", "none", "--reason",
+                "owner utility");
 
-        assertEquals(HEADER + "2026-11-20\tT-A\t" + sha.substring(0, 8) + "\t-\n", Files.readString(ledger));
+        assertEquals(0, result.exit(), result.stderr());
+        assertEquals(HEADER + "2026-11-20\tT-A\t" + sha.substring(0, 8) + "\tnone: owner utility\n",
+                Files.readString(ledger));
+    }
+
+    @Test
+    void theServesEscapeIsMalformedWithoutNoneOrWithoutAReason() throws Exception {
+        String sha = ledgerSetUp();
+        writePlan(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| - |"));
+
+        assertEquals(2, close("T-A", "--sha", sha, "--serves", "none").exit());
+        assertEquals(2, close("T-A", "--sha", sha, "--serves", "obj-x", "--reason", "r").exit());
+        assertEquals(2, close("T-A", "--sha", sha, "--reason", "r", "--bare").exit());
     }
 
     @Test

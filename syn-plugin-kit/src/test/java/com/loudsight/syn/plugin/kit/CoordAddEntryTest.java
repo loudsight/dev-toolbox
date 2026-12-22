@@ -28,7 +28,7 @@ class CoordAddEntryTest {
     private static final String TODAY = "2026-11-20";
     private static final String NEW_ROW = "| T-NEW | fix a \\| b | - | ready | - | mvn | - | obj-revenue | enabler | "
             + "owner 2026-11-20 | mod-a, kb, host:dev | - |";
-    private static final String PARKED = "- [ ] PARKED T-NEW: fix it, names no objective or class "
+    private static final String PARKED = "- [ ] PARKED T-NEW: fix it, names no class "
             + "(source: coord-add-entry; 2026-11-20)";
 
     private static String fixture(String name) throws IOException {
@@ -72,7 +72,7 @@ class CoordAddEntryTest {
 
     private static List<String> parkArgs(Path plan, String... extra) {
         List<String> args = new ArrayList<>(List.of("T-NEW", "--goal", "fix it", "--verify", "mvn", "--modules", "-",
-                "--plan", plan.toString(), "--today", TODAY));
+                "--plan", plan.toString(), "--today", TODAY, "--serves", "obj-revenue"));
         args.addAll(List.of(extra));
         return args;
     }
@@ -123,7 +123,7 @@ class CoordAddEntryTest {
     }
 
     @Test
-    void noClassAndNoServesDryRunShowsTheParkedOpenItemAndExitsFour(@TempDir Path root) throws Exception {
+    void noClassDryRunShowsTheParkedOpenItemAndExitsFour(@TempDir Path root) throws Exception {
         Path plan = setUp(root);
         byte[] before = Files.readAllBytes(plan);
 
@@ -133,7 +133,7 @@ class CoordAddEntryTest {
         assertTrue(result.stdout().contains("open item: " + PARKED), result.stdout());
         assertTrue(result.stdout().contains("+" + PARKED), result.stdout());
         assertTrue(result.stdout().contains("(dry run)"), result.stdout());
-        assertTrue(result.stderr().contains("names no objective or class"), result.stderr());
+        assertTrue(result.stderr().contains("names no class"), result.stderr());
         assertArrayEquals(before, Files.readAllBytes(plan));
         assertFalse(Files.exists(root.resolve("coordinator-backlog.md")));
     }
@@ -156,13 +156,23 @@ class CoordAddEntryTest {
     }
 
     @Test
-    void aClassWithoutServesIsParkedToo(@TempDir Path root) throws Exception {
+    void noServesIsRefusedListingTheValidIdsAndWritesNothing(@TempDir Path root) throws Exception {
         Path plan = setUp(root);
+        byte[] before = Files.readAllBytes(plan);
 
-        Result result = add(root, parkArgs(plan, "--class", "ops"));
+        for (List<String> extra : List.of(List.<String>of(), List.of("--class", "ops"))) {
+            List<String> args = new ArrayList<>(List.of("T-NEW", "--goal", "fix it", "--verify", "mvn", "--modules", "-",
+                    "--plan", plan.toString(), "--today", TODAY, "--apply"));
+            args.addAll(extra);
+            Result result = add(root, args);
 
-        assertEquals(4, result.exit(), result.stderr());
-        assertTrue(result.stdout().contains("open item: " + PARKED), result.stdout());
+            assertEquals(4, result.exit(), result.stderr());
+            assertTrue(result.stderr().contains("REFUSED") && result.stderr().contains("names no --serves"),
+                    result.stderr());
+            assertTrue(result.stderr().contains("obj-revenue"), result.stderr());
+            assertArrayEquals(before, Files.readAllBytes(plan));
+            assertFalse(Files.exists(root.resolve("coordinator-backlog.md")));
+        }
     }
 
     @Test

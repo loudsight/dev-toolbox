@@ -93,6 +93,31 @@ class LedgerTest {
         assertEquals(LandedLedger.REOPENED, line(reopened).serves());
         assertEquals("abc1234", line(reopened).sha());
         assertNull(LedgerClose.reopened(empty, "T-A", DAY).line());
-        assertEquals("-", line(LedgerClose.landed(empty, "T-B", "bcd2345", " - ", DAY)).serves());
+    }
+
+    @Test
+    void anUntaggedCloseIsRefusedUnlessExcusedWithAReason() {
+        for (String cell : List.of(" - ", "", "none", "`none`")) {
+            LedgerClose.ServesRequired refusal = assertThrows(LedgerClose.ServesRequired.class,
+                    () -> LedgerClose.landed(LandedLedger.EMPTY, "T-B", "bcd2345", cell, DAY));
+            assertTrue(String.valueOf(refusal.getMessage()).contains("--serves none --reason"), refusal.getMessage());
+        }
+        LandedLedger.Line excused = line(LedgerClose.landed(LandedLedger.EMPTY, "T-B", "bcd2345", "-", DAY,
+                "owner\tutility,\n tooling"));
+        assertEquals("2026-12-01\tT-B\tbcd2345\tnone: owner utility, tooling", excused.render());
+        assertTrue(excused.excused());
+        assertEquals("owner utility, tooling", excused.excuseReason());
+        assertTrue(excused.servesIds().isEmpty());
+        assertEquals(List.of("T-B"), LandedLedger.parse(HEADER + excused.render() + "\n").landed().stream()
+                .map(LandedLedger.Line::entry).toList());
+    }
+
+    @Test
+    void anExcuseOnATaggedEntryIsIgnoredAndOldUntaggedLinesStillRead() {
+        LedgerClose.Change tagged = LedgerClose.landed(LandedLedger.EMPTY, "T-A", "abc1234", "obj-x", DAY, "why");
+        assertEquals("obj-x", line(tagged).serves());
+        LandedLedger old = LandedLedger.parse(HEADER + "2026-11-02\tT-B\tbcd2345\t-\n");
+        assertEquals(1, old.landed().size());
+        assertFalse(old.landed().getFirst().excused());
     }
 }
