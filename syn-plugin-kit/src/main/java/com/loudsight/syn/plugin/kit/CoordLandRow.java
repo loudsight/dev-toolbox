@@ -3,6 +3,7 @@ package com.loudsight.syn.plugin.kit;
 import com.loudsight.syn.core.SynConfig;
 import com.loudsight.syn.core.coord.CoordPlan;
 import com.loudsight.syn.core.coord.CoordRowClose;
+import com.loudsight.syn.core.coord.LedgerClose;
 import com.loudsight.syn.core.coord.CoordSettings;
 import com.loudsight.syn.core.worktree.TreeLanding;
 import com.loudsight.syn.core.worktree.Worktrees;
@@ -60,6 +61,13 @@ public final class CoordLandRow implements SynCommand {
     @Option(names = "--evidence", paramLabel = "ITEM=TEXT", description = "Passed to coord-close-row: remove the Open item at line ITEM with this evidence (repeatable)")
     List<String> evidence = new ArrayList<>();
 
+    @Option(names = "--serves", paramLabel = "none", description = "Passed to coord-close-row: only 'none', with --reason, "
+            + "for a row that names no objective")
+    @Nullable String serves;
+
+    @Option(names = "--reason", paramLabel = "TEXT", description = "Passed to coord-close-row with --serves none")
+    @Nullable String reason;
+
     @Override
     public Tier tier() {
         return Tier.LOCAL_MUTATE;
@@ -87,6 +95,11 @@ public final class CoordLandRow implements SynCommand {
             context.out().errorln("coord-land-row: malformed setting in .syn/config.properties: " + e.getMessage());
             return ExitCodes.USAGE;
         }
+        if (serves == null && untagged(context)) {
+            context.out().errorln("coord-land-row: REFUSED, " + rowId + " names no objective in its serves cell (checked "
+                    + "before landing). Tag it, or pass --serves none --reason \"<text>\"");
+            return ExitCodes.REFUSED;
+        }
         context.out().println("== worktree-land " + landTree);
         List<String> land = new ArrayList<>(List.of(landTree.toString()));
         if (verifyLine != null) {
@@ -109,8 +122,28 @@ public final class CoordLandRow implements SynCommand {
             close.addAll(List.of("--plan", plan.toString()));
         }
         evidence.forEach(item -> close.addAll(List.of("--evidence", item)));
+        if (serves != null) {
+            close.addAll(List.of("--serves", serves));
+        }
+        if (reason != null) {
+            close.addAll(List.of("--reason", reason));
+        }
         close.addAll(List.of("--apply", "--commit-kb"));
         return InProcess.run(new CoordCloseRow(), context, close.toArray(String[]::new));
+    }
+
+    /** Whether the plan row's serves cell names no objective; false when the plan or row cannot be read (the close says so). */
+    private boolean untagged(Context context) {
+        try {
+            Path file = plan == null ? context.repoRoot().resolve(CoordSettings.of(SynConfig.load(context.repoRoot())::get).plan()) : plan;
+            CoordPlan parsed = parsePlan(file);
+            Optional<CoordPlan.Row> row = CoordRowClose.find(parsed, rowId);
+            Optional<CoordPlan.Table> table = parsed.table();
+            return row.isPresent() && table.isPresent()
+                    && !LedgerClose.tagged(row.get().cell(table.get(), "serves").orElse(""));
+        } catch (RowProblem | CoordSettings.Malformed e) {
+            return false;
+        }
     }
 
     /** {@code --tree}, or the plan row's tree cell resolved against the repo root. */

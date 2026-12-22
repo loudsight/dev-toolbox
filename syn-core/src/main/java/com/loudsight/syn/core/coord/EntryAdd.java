@@ -151,13 +151,22 @@ public final class EntryAdd {
             throw new CoordRowClose.Refusal(request.id() + " is already an entry in the backlog; move it back "
                     + "out of the backlog or pick a new id");
         }
-        if (request.entryClass() == null || request.serves() == null) {
+        if (request.serves() == null) {
+            throw new CoordRowClose.Refusal(request.id() + " names no --serves: every entry serves an objective (or "
+                    + "'none'). " + validIds(checks.registry()));
+        }
+        if (request.entryClass() == null) {
             return park(backlog, request, checks.today());
         }
         refuseOldHeader(table);
         List<String> warnings = new ArrayList<>();
         EntryChecks.check(plan, table, request, checks, warnings);
         return addRow(plan, table, request, warnings);
+    }
+
+    private static String validIds(ObjectiveRegistry registry) {
+        return registry.isEmpty() ? "Write comma-separated obj-…/step-… ids or none."
+                : "Valid ids: " + String.join(", ", registry.ids()) + ", or none.";
     }
 
     private static void refuseDuplicate(CoordPlan.Table table, String id) {
@@ -230,7 +239,7 @@ public final class EntryAdd {
     }
 
     private static Outcome park(CoordPlan backlog, Request request, LocalDate today) {
-        String item = "- [ ] PARKED " + request.id() + ": " + request.goal().strip() + ", names no objective or class "
+        String item = "- [ ] PARKED " + request.id() + ": " + request.goal().strip() + ", names no class "
                 + "(source: coord-add-entry; " + today + ")";
         PlanInsert insert = appendItem(backlog, item);
         return new Outcome(Kind.PARKED, insert.line(), "", item, insert.content(), insert.diff(), null, null,

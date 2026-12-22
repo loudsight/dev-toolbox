@@ -41,6 +41,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
@@ -103,14 +104,14 @@ public final class CoordCloseRow implements SynCommand {
             + "Open item still names it (default: keep it, marked, and say what names it)")
     boolean force;
 
-    @Option(names = "--apply", description = "Write the plan, remove the tree and delete the files (default: dry run)")
-    boolean apply;
-
-    @Option(names = "--commit-kb", description = "With --apply, commit the plan path and the ledger (nothing else) in kb; never pushes")
-    boolean commitKb;
+    @Mixin
+    Writes writes = new Writes();
 
     @Option(names = "--today", paramLabel = "YYYY-MM-DD", description = "The close and ledger date (default: today, UTC)")
     @Nullable LocalDate today;
+
+    @Mixin
+    ServesEscape escape = new ServesEscape();
 
     @Option(names = "--reopen", description = "With --status dropped: a landed entry was dropped or reverted")
     boolean reopen;
@@ -122,6 +123,27 @@ public final class CoordCloseRow implements SynCommand {
 
     /** The name of the checkout inside a sandbox (the main tree's directory name); set when a close starts. */
     private String treeName = "";
+
+    /** What the close writes: {@code --apply} and {@code --commit-kb}. */
+    static final class Writes {
+
+        @Option(names = "--apply", description = "Write the plan, remove the tree and delete the files (default: dry run)")
+        boolean apply;
+
+        @Option(names = "--commit-kb", description = "With --apply, commit the plan path and the ledger (nothing else) in kb; never pushes")
+        boolean commitKb;
+    }
+
+    /** {@code --serves none --reason TEXT}: the explicit excuse for a landed row that names no objective. */
+    static final class ServesEscape {
+
+        @Option(names = "--serves", paramLabel = "none", description = "Only 'none': close a landed row that names no "
+                + "objective anyway, with --reason; counted apart by coord-report-serves (default: such a close is refused)")
+        @Nullable String serves;
+
+        @Option(names = "--reason", paramLabel = "TEXT", description = "With --serves none: why the row serves no objective")
+        @Nullable String reason;
+    }
 
     /** One close, as printed and as {@code --json} emits it. */
     record Report(String row, String oldStatus, String newStatus, String sha, String pushed, boolean applied, int added,
@@ -137,7 +159,7 @@ public final class CoordCloseRow implements SynCommand {
 
     @Override
     public Tier tierUnder(boolean dryRun) {
-        return dryRun || !apply ? Tier.READ_ONLY : tier();
+        return dryRun || !writes.apply ? Tier.READ_ONLY : tier();
     }
 
     @Override
@@ -156,6 +178,11 @@ public final class CoordCloseRow implements SynCommand {
             context.out().errorln("coord-close-row: --reopen goes with --status dropped (a landed entry dropped or reverted)");
             return ExitCodes.USAGE;
         }
+        String servesProblem = servesProblem();
+        if (servesProblem != null) {
+            context.out().errorln("coord-close-row: " + servesProblem);
+            return ExitCodes.USAGE;
+        }
         String externalProblem = externalProblem();
         if (externalProblem != null) {
             context.out().errorln("coord-close-row: " + externalProblem);
@@ -165,6 +192,9 @@ public final class CoordCloseRow implements SynCommand {
             Report report = close(context);
             context.out().emit(report, human(report));
             return ExitCodes.OK;
+        } catch (LedgerClose.ServesRequired e) {
+            context.out().errorln("coord-close-row: REFUSED, " + e.getMessage());
+            return ExitCodes.REFUSED;
         } catch (CoordRowClose.Refusal e) {
             context.out().errorln("coord-close-row: REFUSED, " + e.getMessage());
             return ExitCodes.FAILURE;
@@ -172,6 +202,22 @@ public final class CoordCloseRow implements SynCommand {
             context.out().errorln("coord-close-row: " + e.getMessage());
             return ExitCodes.USAGE;
         }
+    }
+
+    /** Why {@code --serves}/{@code --reason} cannot be used as given, or null when they are absent or well formed. */
+    private @Nullable String servesProblem() {
+        String serves = escape.serves;
+        String reason = escape.reason;
+        if (serves == null && reason == null) {
+            return null;
+        }
+        if (serves == null || !"none".equals(serves.strip())) {
+            return "--serves takes only 'none' (with --reason); the row's own serves cell names real objectives";
+        }
+        if (reason == null || reason.isBlank()) {
+            return "--serves none needs --reason \"<text>\"";
+        }
+        return null;
     }
 
     /** Why {@code --external-repo} cannot be used as given, or null when it is absent or well formed. */
@@ -193,7 +239,7 @@ public final class CoordCloseRow implements SynCommand {
 
     private Report close(Context context) {
         Path main = Worktrees.mainTree(context);
-        boolean mutate = apply && !context.dryRun();
+        boolean mutate = writes.apply && !context.dryRun();
         CoordSettings settings = CoordSettings.of(SynConfig.load(context.repoRoot())::get);
         branch = settings.branch();
         treeName = WorktreeSettings.load(main).treeName();
@@ -327,7 +373,7 @@ public final class CoordCloseRow implements SynCommand {
         if (shortSha == null) {
             return new LedgerClose.Change(null, "unchanged (dropped without --reopen)");
         }
-        return LedgerClose.landed(ledger, rowId, shortSha, row.serves(), day);
+        return LedgerClose.landed(ledger, rowId, shortSha, row.serves(), day, escape.reason);
     }
 
     private static void append(LedgerFile ledgerFile, LedgerClose.Change change) {
@@ -390,7 +436,7 @@ public final class CoordCloseRow implements SynCommand {
         if (kb != null && PlanFile.dirty(kb, git)) {
             throw new CoordRowClose.Refusal(planFile.path() + " has uncommitted changes in kb; commit or revert them first");
         }
-        if (commitKb && kb == null) {
+        if (writes.commitKb && kb == null) {
             throw new CoordRowClose.Refusal("--commit-kb, but " + planFile.path() + " is not in a git repo");
         }
         return kb;
@@ -617,7 +663,7 @@ public final class CoordCloseRow implements SynCommand {
     /** Commits the plan path alone ({@code git commit -- <path>} leaves anything else staged out); never pushes. */
     private String commitKb(PlanFile.@Nullable Kb kb, CoordRowClose.Outcome outcome, @Nullable String ledger,
             @Nullable Path entryFile, @Nullable String shortSha, boolean mutate) {
-        if (!commitKb || kb == null) {
+        if (!writes.commitKb || kb == null) {
             return "not requested";
         }
         String message = "coordinator-plan: close " + rowId + " (" + (shortSha == null ? status : shortSha) + ")";

@@ -19,6 +19,8 @@ public final class LandedLedger {
 
     public static final String HEADER = "date\tentry\tsha\tserves";
     public static final String REOPENED = "reopened";
+    /** Prefix of a serves cell written for an entry the owner excused from naming an objective: {@code none: <reason>}. */
+    public static final String EXCUSED_PREFIX = "none: ";
     private static final int FIELDS = 4;
 
     /** A ledger that does not parse; the reading command exits 2 or refuses with this message. */
@@ -42,9 +44,19 @@ public final class LandedLedger {
             return REOPENED.equals(serves);
         }
 
-        /** The served objective ids; empty for {@code -} and for a reopened marker. */
+        /** Whether the line was closed with {@code --serves none --reason}: counted apart from untagged lines. */
+        public boolean excused() {
+            return serves.startsWith(EXCUSED_PREFIX);
+        }
+
+        /** The reason given for an excused line, else empty. */
+        public String excuseReason() {
+            return excused() ? serves.substring(EXCUSED_PREFIX.length()) : "";
+        }
+
+        /** The served objective ids; empty for {@code -}, an excused line and a reopened marker. */
         public List<String> servesIds() {
-            if (reopened() || "-".equals(serves)) {
+            if (reopened() || excused() || "-".equals(serves)) {
                 return List.of();
             }
             return Arrays.stream(serves.split(",", -1)).map(String::strip).filter(id -> !id.isEmpty()).toList();

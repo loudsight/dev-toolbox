@@ -105,6 +105,11 @@ public final class ObjectiveRegistry {
         return objectives.isEmpty();
     }
 
+    /** The declared ids, sorted: what {@code --serves} may name. */
+    public List<String> ids() {
+        return objectives.keySet().stream().sorted().toList();
+    }
+
     public Optional<Objective> get(String id) {
         return Optional.ofNullable(objectives.get(id));
     }

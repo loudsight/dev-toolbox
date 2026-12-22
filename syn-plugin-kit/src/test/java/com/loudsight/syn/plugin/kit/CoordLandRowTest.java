@@ -77,6 +77,10 @@ class CoordLandRowTest {
     private Result land(String... args) throws Exception {
         List<String> all = new ArrayList<>(List.of(args));
         all.addAll(List.of("--plan", planFile.toString()));
+        if (!all.contains("--serves") && !all.contains("--bare")) {
+            all.addAll(List.of("--serves", "none", "--reason", "fixture"));
+        }
+        all.remove("--bare");
         return Fixtures.run(new CoordLandRow(), main, all.toArray(String[]::new));
     }
 
@@ -116,6 +120,20 @@ class CoordLandRowTest {
 
         assertEquals(1, result.exit());
         assertTrue(result.stderr().contains("--verify-line"), result.stderr());
+        assertEquals(master, masterHead());
+        assertEquals(kbHead, git(kb, "rev-parse", "HEAD"));
+        assertTrue(Files.readString(planFile).contains("| T-A |"));
+    }
+
+    @Test
+    void anUntaggedRowIsRefusedBeforeAnythingIsLanded() throws Exception {
+        String master = masterHead();
+        String kbHead = git(kb, "rev-parse", "HEAD");
+
+        Result result = land("T-A", "--verify-line", PASS, "--bare");
+
+        assertEquals(4, result.exit(), result.stderr());
+        assertTrue(result.stderr().contains("--serves none --reason"), result.stderr());
         assertEquals(master, masterHead());
         assertEquals(kbHead, git(kb, "rev-parse", "HEAD"));
         assertTrue(Files.readString(planFile).contains("| T-A |"));
@@ -178,7 +196,7 @@ class CoordLandRowTest {
         String kbHead = git(kb, "rev-parse", "HEAD");
 
         Result result = Fixtures.run(new CoordLandRow(), main, List.of(), true, "T-A", "--verify-line", PASS,
-                "--plan", planFile.toString());
+                "--plan", planFile.toString(), "--serves", "none", "--reason", "fixture");
 
         assertEquals(0, result.exit(), result.stderr());
         assertEquals(master, masterHead());
