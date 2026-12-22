@@ -82,7 +82,7 @@ final class CoordReviewQualify {
                         shortId(id), SessionUsage.tokens(weighted), SessionUsage.tokens(limit)));
             }
         });
-        return lines;
+        return List.copyOf(lines);
     }
 
     private static List<String> flags(Settings settings, List<ObjectNode> digests) {
