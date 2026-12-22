@@ -159,13 +159,24 @@ class SelfUpdateTest {
     }
 
     @Test
-    void aFailedMavenRunPrintsBothAttemptsInFullAndThrows() {
+    void aFailedMavenRunPrintsTheLastSixtyLinesOfTheOnlineAttemptAndThrows() {
         List<String> printed = new ArrayList<>();
+        String online = java.util.stream.IntStream.rangeClosed(1, 100).mapToObj(i -> "line " + i).collect(java.util.stream.Collectors.joining("\n"));
 
         assertThrows(IllegalStateException.class, () -> SelfUpdate.mavenOrFail(List.of("package"),
-                offline -> new com.loudsight.scriptkit.Cmd.Result(1, offline ? "OFFLINE-FAIL;" : "ONLINE-FAIL;"), printed::add));
+                offline -> new com.loudsight.scriptkit.Cmd.Result(1, offline ? "OFFLINE-FAIL" : online), printed::add));
 
-        assertEquals(List.of("OFFLINE-FAIL;ONLINE-FAIL;"), printed);
+        assertEquals(1, printed.size());
+        List<String> shown = printed.get(0).lines().toList();
+        assertEquals(60, shown.size());
+        assertEquals("line 41", shown.get(0));
+        assertEquals("line 100", shown.get(59));
+    }
+
+    @Test
+    void tailOfShortOutputIsAllOfIt() {
+        assertEquals("a" + System.lineSeparator() + "b" + System.lineSeparator(), SelfUpdate.tail("a\nb", 60));
+        assertEquals("", SelfUpdate.tail("", 60));
     }
 
     /** A release edits the sources syn hashes and builds the same modules: a syn started elsewhere must not rebuild under it. */

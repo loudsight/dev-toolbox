@@ -62,6 +62,9 @@ final class SelfUpdate {
     /** System properties the re-run inherits, so it is configured exactly as this run was. */
     private static final List<String> FORWARDED = List.of(CACHE_PROPERTY, POM_PROPERTY, SOURCES_PROPERTY, PLUGINS_PROPERTY, PLUGINS_DIR_PROPERTY, LOGBACK_PROPERTY);
 
+    /** How much of a failed rebuild's Maven output is shown. */
+    static final int FAILURE_TAIL_LINES = 60;
+
     private static final LoggingHelper LOGGER = LoggingHelper.wrap(SelfUpdate.class);
 
     /** What the stamp says about the cached build. */
@@ -224,18 +227,26 @@ final class SelfUpdate {
 
     /**
      * Offline first, online as the fallback (the order scripts/syn uses). Maven's output is held back: a success
-     * logs one INFO line, a failure hands the full output of both attempts to {@code onFailure} and throws.
+     * logs one INFO line, a failure hands the last {@value #FAILURE_TAIL_LINES} lines of the online attempt's output (the
+     * compiler's complaint, which {@code -q} leaves as the only thing printed) to {@code onFailure} and throws.
      */
     static void mavenOrFail(List<String> goals, Function<Boolean, Cmd.Result> run, Consumer<String> onFailure) {
         Cmd.Result offline = run.apply(true);
         if (!offline.ok()) {
             Cmd.Result online = run.apply(false);
             if (!online.ok()) {
-                onFailure.accept(offline.stdout() + online.stdout());
+                onFailure.accept(tail(online.stdout(), FAILURE_TAIL_LINES));
                 throw new IllegalStateException("Maven failed (" + String.join(" ", goals) + "): output printed above");
             }
         }
         LOGGER.logInfo("syn rebuilt ({})", String.join(" ", goals));
+    }
+
+    /** The last {@code count} lines of {@code output}, each ending in a newline; empty output stays empty. */
+    static String tail(String output, int count) {
+        List<String> lines = output.lines().toList();
+        return lines.subList(Math.max(0, lines.size() - count), lines.size()).stream()
+                .map(line -> line + System.lineSeparator()).collect(java.util.stream.Collectors.joining());
     }
 
     private static Cmd.Result maven(Path repoRoot, boolean offline, List<String> goals) {
