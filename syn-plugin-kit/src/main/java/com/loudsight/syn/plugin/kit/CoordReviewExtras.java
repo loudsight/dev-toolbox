@@ -77,7 +77,7 @@ final class CoordReviewExtras {
         return lines;
     }
 
-    private static Map<String, Long> weightedBySession(List<ObjectNode> digests) {
+    static Map<String, Long> weightedBySession(List<ObjectNode> digests) {
         Map<String, Long> sums = new TreeMap<>();
         for (ObjectNode d : digests) {
             sums.merge(d.path("session").asString(""), d.path("weighted").asLong(), Long::sum);
@@ -199,22 +199,26 @@ final class CoordReviewExtras {
                 .count();
     }
 
-    /** This review's weighted tokens per session against the mean of the last three reviews in the ledger. */
-    static String comparison(List<String[]> priorRows, long weighted, int sessions) {
+    /** Weighted tokens per session of each of the last {@code count} reviews in {@code priorRows}, oldest first. */
+    static List<Long> recentPerSession(List<String[]> priorRows, int count) {
         Map<String, long[]> byReview = new TreeMap<>();
         for (String[] row : priorRows) {
             addReviewRow(byReview, List.of(row));
         }
-        List<long[]> recent = byReview.values().stream().skip(Math.max(0, byReview.size() - PRIOR_REVIEWS)).toList();
-        if (recent.isEmpty() || sessions == 0) {
+        return byReview.values().stream().skip(Math.max(0, byReview.size() - count)).map(sum -> sum[0] / Math.max(1, sum[1])).toList();
+    }
+
+    /** This review's weighted tokens per session against the mean of the last three reviews in the ledger. */
+    static String comparison(List<String[]> priorRows, long weighted, int sessions) {
+        List<Long> perSession = recentPerSession(priorRows, PRIOR_REVIEWS);
+        if (perSession.isEmpty() || sessions == 0) {
             return "vs prior reviews: none in the ledger";
         }
         long now = weighted / sessions;
-        List<Long> perSession = recent.stream().map(sum -> sum[0] / Math.max(1, sum[1])).toList();
         long mean = perSession.stream().mapToLong(Long::longValue).sum() / perSession.size();
         String shown = perSession.stream().map(SessionUsage::tokens).collect(Collectors.joining(", "));
         String delta = mean == 0 ? "n/a" : String.format(Locale.ROOT, "%+d%%", Math.round(100.0 * (now - mean) / mean));
-        return String.format(Locale.ROOT, "vs last %d reviews (weighted/session, oldest first): %s; this %s (%s vs mean)", recent.size(), shown,
+        return String.format(Locale.ROOT, "vs last %d reviews (weighted/session, oldest first): %s; this %s (%s vs mean)", perSession.size(), shown,
                 SessionUsage.tokens(now), delta);
     }
 
