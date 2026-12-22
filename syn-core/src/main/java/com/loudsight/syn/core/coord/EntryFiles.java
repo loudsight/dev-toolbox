@@ -84,7 +84,7 @@ public final class EntryFiles {
                         + row.cell(table, "entry").orElse("").strip()));
             } else if ("ready".equals(status)) {
                 sections(row.line(), id, text, findings);
-                DevinField.lint(settings, row.line(), id, nextAction(text), findings);
+                ReasonField.lint(settings, row.line(), id, nextAction(text), findings);
             }
         }
         referenced.addAll(backlogFiles(plansDir));

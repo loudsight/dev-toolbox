@@ -24,7 +24,7 @@ public final class DigestRecord {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private static final List<String> COPIED = List.of("session", "agent", "agentType", "model", "turns", "weighted", "firstAt", "lastAt",
             "wallClockSec", "claimsVerifyPass", "verifyPassed", "verifyBackground", "claimWithoutVerify", "denials", "hookBlocks",
-            "mvnTest", "skipTests", "compactions", "readCalls", "repeatedReads", "missingDevinLine", "missingHooksLine",
+            "mvnTest", "skipTests", "compactions", "readCalls", "repeatedReads", "missingHooksLine",
             "missingFactsLine", "factsWrong", "toolCalls", "callsBeforeFirstEdit", "ctxAtFirstEdit");
 
     private DigestRecord() {

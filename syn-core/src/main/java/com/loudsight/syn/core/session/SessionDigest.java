@@ -31,8 +31,8 @@ import tools.jackson.databind.node.ObjectNode;
  * Digests each worker (subagent) transcript of a Claude Code session into one small JSON object, so a coordinator round
  * can be judged without reading transcripts: did the worker claim {@code verify: pass} with no passing {@code mvn ...
  * verify} call behind it, how many calls were refused, what it cost in tokens and turns, and the habits that cost
- * rework ({@code mvn test}, {@code -DskipTests}, re-reading one file, compactions, a report without its {@code devin:}
- * or {@code hooks:} line), and what filled its context ({@link DigestContextSources}). Worker transcripts live at
+ * rework ({@code mvn test}, {@code -DskipTests}, re-reading one file, compactions, a report without its {@code hooks:}
+ * line), and what filled its context ({@link DigestContextSources}). Worker transcripts live at
  * {@code <transcripts>/<session>/subagents/agent-<id>.jsonl} with an {@code agent-<id>.meta.json} beside each. No LLM,
  * and no message text is kept except the first 200 characters of the final report and, redacted and cut, the command
  * or path of each of the largest tool results. This class holds the logic; a command shell supplies the options and
@@ -61,7 +61,6 @@ public final class SessionDigest {
     private static final Pattern SKIP_TESTS = Pattern.compile("-DskipTests|-Dmaven\\.test\\.skip");
     private static final Pattern CLAIM = Pattern.compile(
             "(?<![-\\w])verify\\b[^\\n]*?\\b(pass|passed|passes|passing|green|succeeded|success)\\b|BUILD SUCCESS", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DEVIN_LINE = Pattern.compile("(?im)^\\W*devin:");
     private static final Pattern FACTS_LINE = Pattern.compile("(?im)^\\W*facts:[ \\t]*(.*)$");
     private static final Pattern FACTS_WRONG = Pattern.compile("(?i)\\bwrong\\b");
     private static final Pattern HOOKS_LINE =Pattern.compile("(?im)^\\W*hooks:");
@@ -467,9 +466,8 @@ public final class SessionDigest {
         return lines;
     }
 
-    /** The required report lines ({@code devin:}, {@code hooks:}, {@code facts:}): which are missing, and the facts text. */
+    /** The required report lines ({@code hooks:}, {@code facts:}): which are missing, and the facts text. */
     private static void putReportLines(ObjectNode entry, String report, boolean found) {
-        entry.put("missingDevinLine", found && !DEVIN_LINE.matcher(report).find());
         entry.put("missingHooksLine", found && !HOOKS_LINE.matcher(report).find());
         String facts = factsLine(report);
         entry.put("missingFactsLine", found && !FACTS_LINE.matcher(report).find());

@@ -5,6 +5,8 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## Unreleased
 
+- **`base-container/`** (a container image build context) is no longer part of this repository: a repository that built
+  an image from it keeps its own copy.
 - **`worktree.layout=repos`** (optional; the default `superproject` behaves as before): the `worktree-*` commands, the
   coordinator's row close, the remote-run state check and the built-in host sync also cover sibling library clones pinned by
   `worktree.manifest`. `worktree-create` gained `--repos`. Do not switch the setting back while such trees exist: they are
