@@ -176,7 +176,20 @@ public final class Syn {
                            String pluginReport, List<String> pluginProblems, HostSyncChoice hostSync) {
     }
 
+    /** Runs the command and counts the invocation (name and exit code only) in the usage file; counting never affects the result. */
     private static int execute(ParseResult parseResult, Syn root, Session session) {
+        int exit = dispatch(parseResult, root, session);
+        ParseResult leaf = parseResult;
+        while (leaf.hasSubcommand()) {
+            leaf = leaf.subcommand();
+        }
+        if (leaf.commandSpec().userObject() instanceof SynCommand) {
+            UsageLog.record(session.repoRoot(), leaf.commandSpec().name(), exit);
+        }
+        return exit;
+    }
+
+    private static int dispatch(ParseResult parseResult, Syn root, Session session) {
         PrintStream out = session.out();
         PrintStream err = session.err();
         Integer help = CommandLine.executeHelpRequest(parseResult);
