@@ -24,7 +24,7 @@ class CoordReviewDecisionTest {
     }
 
     private static Result run(Path root, boolean dryRun, String... args) throws Exception {
-        return Fixtures.run(new CoordReviewPrevious(), root, List.of(), dryRun, args);
+        return Fixtures.run(Fixtures.review(), root, List.of(), dryRun, args);
     }
 
     @Test
@@ -60,7 +60,7 @@ class CoordReviewDecisionTest {
             Files.setLastModifiedTime(file, old);
         }
 
-        Result result = Fixtures.run(new CoordReviewPrevious(), root, List.of(), true, "--full", "--transcripts", projects.toString());
+        Result result = Fixtures.run(Fixtures.review(), root, List.of(), true, "--full", "--transcripts", projects.toString());
 
         assertTrue(result.stdout().startsWith("review packet: 1 session"), result.stdout());
     }

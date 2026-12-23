@@ -54,7 +54,8 @@ import tools.jackson.databind.node.ObjectNode;
         footer = {"Due every 7 days; --force reviews now (ad hoc). A session with activity inside --quiet-minutes is live and skipped.",
             "--session ID (or prefix) reviews exactly that session, ignoring due and the ledger. Appends to .syn/review-ledger.tsv.",
             "A reviewed session stays pending, and its packet is re-printed by every plain run, until --record-decision is recorded for it.",
-            "A real run also persists the worker digests to kb/reports/worker-digest.jsonl (config digest.record-file).",
+            "A real run also persists the worker digests to kb/reports/worker-digest.jsonl (config digest.record-file).\n"
+                    + "It then deletes the temp data of finished sessions (session-clean-scratch --apply).",
             "Example: syn coord-review-previous --force --dry-run"})
 public final class CoordReviewPrevious implements SynCommand {
 
@@ -104,11 +105,49 @@ public final class CoordReviewPrevious implements SynCommand {
         return List.of("coordinate", "review", "previous", "session", "tokens", "weighted", "workers", "ledger", "packet", "cost");
     }
 
+    /** Run after a real review or verdict, so finished sessions' temp data goes without anyone asking; replaced by tests. */
+    Cleanup cleanup = CoordReviewPrevious::cleanScratch;
+
+    /** What a real run does once the ledger is written. */
+    @FunctionalInterface
+    interface Cleanup {
+        void run(Context context) throws IOException;
+    }
+
     @Override
     public int run(Context context) {
-        if (decision != null) {
-            return recordDecision(context, decision);
+        int exit = decision != null ? recordDecision(context, decision) : review(context);
+        // --transcripts is an ad hoc look at some other directory: it changes nothing on this machine
+        if (exit == ExitCodes.OK && !context.dryRun() && transcripts == null) {
+            try {
+                cleanup.run(context);
+            } catch (IOException | UncheckedIOException e) {
+                context.out().errorln(PREFIX + "temp cleanup failed: " + e.getMessage());
+            }
         }
+        return exit;
+    }
+
+    /** Only for a repository that has sessions on this machine; its output is one line, so the packet stays short. */
+    private static void cleanScratch(Context context) throws IOException {
+        if (ProjectFolders.of(context).isEmpty()) {
+            return;
+        }
+        SessionCleanScratch clean = new SessionCleanScratch();
+        clean.apply = true;
+        clean.summary = true;
+        clean.run(context);
+    }
+
+    /** Sessions the ledger holds as reviewed with no owner verdict outstanding. */
+    static Set<String> settledIds(Path repoRoot) {
+        Path ledger = repoRoot.resolve(LEDGER);
+        Set<String> settled = reviewedIds(ledger);
+        settled.removeAll(pending(ledger, readLedger(ledger)));
+        return settled;
+    }
+
+    private int review(Context context) {
         List<Path> dirs = transcripts != null ? List.of(transcripts) : ProjectFolders.of(context);
         if (dirs.isEmpty() || !dirs.stream().allMatch(Files::isDirectory)) {
             context.out().errorln(PREFIX + "no transcript directory " + (transcripts != null ? transcripts : "for this repository"));
