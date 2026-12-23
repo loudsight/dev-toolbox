@@ -69,7 +69,7 @@ class CoordReviewPreviousTest {
         args[1] = "--transcripts";
         args[2] = projects.toString();
         System.arraycopy(extra, 0, args, 3, extra.length);
-        return Fixtures.run(new CoordReviewPrevious(), root, List.of(), dryRun, args);
+        return Fixtures.run(Fixtures.review(), root, List.of(), dryRun, args);
     }
 
     /** The default review: only qualifying items reach the owner. */
@@ -78,7 +78,7 @@ class CoordReviewPreviousTest {
         args[0] = "--transcripts";
         args[1] = projects.toString();
         System.arraycopy(extra, 0, args, 2, extra.length);
-        return Fixtures.run(new CoordReviewPrevious(), root, List.of(), dryRun, args);
+        return Fixtures.run(Fixtures.review(), root, List.of(), dryRun, args);
     }
 
     private static void settings(Path root, String properties) throws IOException {
@@ -110,8 +110,8 @@ class CoordReviewPreviousTest {
         Result all;
         Result one;
         try {
-            all = Fixtures.run(new CoordReviewPrevious(), repo, List.of(), true, "--full");
-            one = Fixtures.run(new CoordReviewPrevious(), repo, List.of(), true, "--full", "--session", "inworksp", "--quiet-minutes", "0");
+            all = Fixtures.run(Fixtures.review(), repo, List.of(), true, "--full");
+            one = Fixtures.run(Fixtures.review(), repo, List.of(), true, "--full", "--session", "inworksp", "--quiet-minutes", "0");
         } finally {
             System.setProperty("user.home", realHome);
         }
@@ -163,7 +163,7 @@ class CoordReviewPreviousTest {
         assertTrue(second.startsWith("review packet: 1 session, 2 agents, weighted 300"), second);
         assertEquals(1, Files.readAllLines(ledger(root)).stream().filter(l -> l.contains("done0001")).count(), "no duplicate ledger row");
 
-        Fixtures.run(new CoordReviewPrevious(), root, List.of(), false, "--record-decision", "accept", "--session", "done0001");
+        Fixtures.run(Fixtures.review(), root, List.of(), false, "--record-decision", "accept", "--session", "done0001");
         String third = run(root, projects, false).stdout();
 
         assertTrue(third.contains("skip, "), third);

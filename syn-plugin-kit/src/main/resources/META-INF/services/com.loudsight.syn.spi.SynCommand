@@ -7,6 +7,7 @@ com.loudsight.syn.plugin.kit.PublishCheckPrivate
 com.loudsight.syn.plugin.kit.PublishInstallHooks
 com.loudsight.syn.plugin.kit.SessionListOpen
 com.loudsight.syn.plugin.kit.SessionInspectTranscript
+com.loudsight.syn.plugin.kit.SessionCleanScratch
 com.loudsight.syn.plugin.kit.WorktreeCreate
 com.loudsight.syn.plugin.kit.WorktreeRemove
 com.loudsight.syn.plugin.kit.WorktreeLand

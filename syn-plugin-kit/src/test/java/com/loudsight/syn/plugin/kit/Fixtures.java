@@ -26,6 +26,13 @@ final class Fixtures {
     private Fixtures() {
     }
 
+    /** A review command that never runs the temp cleanup, which would reach this machine's real temp directory. */
+    static CoordReviewPrevious review() {
+        CoordReviewPrevious command = new CoordReviewPrevious();
+        command.cleanup = context -> { };
+        return command;
+    }
+
     /** Parses {@code args} into {@code command} with picocli, then runs it against {@code root}, as the head would. */
     static Result run(SynCommand command, Path root, List<CommandDescriptor> commands, boolean dryRun, String... args) throws Exception {
         return run(command, root, commands, dryRun, false, args);
