@@ -53,7 +53,7 @@ public final class CoordImportLedger implements SynCommand {
     @Option(names = "--update", description = "Also replace a detail or handover that differs from the files")
     private boolean update;
 
-    @Option(names = "--dry-run", description = "Read the files and the instance, write nothing")
+    /** syn's global {@code --dry-run}: read the files and the instance, write nothing. */
     private boolean dryRun;
 
     private final Map<String, String> environment;
@@ -88,6 +88,7 @@ public final class CoordImportLedger implements SynCommand {
     @Override
     public int run(Context context) {
         Path root = context.repoRoot();
+        dryRun = context.dryRun();
         try {
             CoordSettings settings = CoordSettings.of(SynConfig.load(root)::get);
             Path planFile = plan == null ? root.resolve(settings.plan()) : plan;

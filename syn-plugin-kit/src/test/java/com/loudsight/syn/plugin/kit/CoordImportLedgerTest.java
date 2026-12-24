@@ -179,7 +179,7 @@ class CoordImportLedgerTest {
     void aDryRunWritesNothing(@TempDir Path root) throws Exception {
         files(root, "running", "First");
 
-        Result result = run(root, "--dry-run");
+        Result result = Fixtures.run(new CoordImportLedger(environment), root, List.of(), true);
 
         assertEquals(0, result.exit(), result.stderr());
         assertTrue(result.stdout().contains("would write 4 task(s), 2 detail(s), 3 evidence, 1 handover(s)"),
