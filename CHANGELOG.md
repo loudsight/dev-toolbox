@@ -5,6 +5,9 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## Unreleased
 
+- **`coord-import-ledger`** (new): copies the coordinator plan and backlog rows, their entry files, the landed ledger and
+  the handover into an instance's work ledger. A task's title starts `<row id>: `, which is how a rerun finds it; only
+  `--update` replaces what the instance already holds, and `--dry-run` writes nothing. No action needed.
 - **`coord-record-ledger` and `coord-export-ledger`** (new): write tasks, claims, events, evidence, decisions and
   handovers to a running instance's work ledger, and export it as markdown (`coord.ledger.export`, default
   `kb/ledger`) so git keeps a copy. They need `SYN_REMOTE_URL` and `AGENT_CLIENT_SECRET`, and send any headers in

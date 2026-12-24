@@ -45,6 +45,7 @@ final class LedgerInstance {
             InetAddress.getLoopbackAddress().getHostAddress());
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
     private static final int OK = 200;
+    private static final int UNAUTHORIZED = 401;
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** Why the instance gave no answer; the message is safe to print. */
@@ -61,6 +62,11 @@ final class LedgerInstance {
         private Failure(String message, boolean configuration, Throwable cause) {
             super(message, cause);
             this.configuration = configuration;
+        }
+
+        /** A failure of the instance, not of the caller's environment. */
+        static Failure of(String message) {
+            return new Failure(message, false);
         }
 
         /** True when the caller's environment is wrong and nothing was sent. */
@@ -135,20 +141,30 @@ final class LedgerInstance {
     /** The value {@code ledger.<operation>} answers with; a JSON null is returned as such. */
     JsonNode call(String operation, Map<String, String> arguments) throws Failure, InterruptedException {
         String name = "ledger." + operation;
-        HttpRequest request = request("/api/rpc/" + name)
-                .header("Authorization", "Bearer " + token())
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(arguments)))
-                .build();
-        JsonNode reply = send(request, name);
+        String body = JSON.writeValueAsString(arguments);
+        HttpResponse<String> response = post(name, body, false);
+        if (response.statusCode() == UNAUTHORIZED) {
+            // A long run outlives its token; a refused call did nothing, so it is safe to send again.
+            response = post(name, body, true);
+        }
+        JsonNode reply = read(response, name);
         if (!reply.has("value")) {
             throw new Failure(name + " answered without a value", false);
         }
         return reply.get("value");
     }
 
-    private String token() throws Failure, InterruptedException {
-        if (token != null) {
+    private HttpResponse<String> post(String name, String body, boolean renew)
+            throws Failure, InterruptedException {
+        return exchange(request("/api/rpc/" + name)
+                .header("Authorization", "Bearer " + token(renew))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build(), name);
+    }
+
+    private String token(boolean renew) throws Failure, InterruptedException {
+        if (token != null && !renew) {
             return token;
         }
         String basic = Base64.getEncoder()
@@ -159,7 +175,7 @@ final class LedgerInstance {
                 .POST(HttpRequest.BodyPublishers.ofString("grant_type=client_credentials&scope="
                         + URLEncoder.encode(scope, StandardCharsets.UTF_8)))
                 .build();
-        JsonNode value = send(request, "sign-in").path("access_token");
+        JsonNode value = read(exchange(request, "sign-in"), "sign-in").path("access_token");
         if (!value.isString() || value.stringValue().isEmpty()) {
             throw new Failure("sign-in answered without an access token", false);
         }
@@ -175,15 +191,20 @@ final class LedgerInstance {
         return request;
     }
 
-    private JsonNode send(HttpRequest request, String step) throws Failure, InterruptedException {
+    private HttpResponse<String> exchange(HttpRequest request, String step) throws Failure, InterruptedException {
         try {
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != OK) {
-                throw new Failure(step + " at " + base + " failed: HTTP " + response.statusCode(), false);
-            }
-            return JSON.readTree(response.body());
+            return http.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
             throw new Failure("cannot reach " + base + " for " + step + ": " + e.getClass().getSimpleName(), false, e);
+        }
+    }
+
+    private JsonNode read(HttpResponse<String> response, String step) throws Failure {
+        if (response.statusCode() != OK) {
+            throw new Failure(step + " at " + base + " failed: HTTP " + response.statusCode(), false);
+        }
+        try {
+            return JSON.readTree(response.body());
         } catch (JacksonException e) {
             throw new Failure(step + " at " + base + " did not answer with JSON", false, e);
         }
