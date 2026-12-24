@@ -59,6 +59,8 @@ class CoordLedgerTest {
                 LedgerInstance.SECRET_ENV, "s3cret");
         values.put("status", List.of(Map.of("id", "task-1", "title", "Ship it", "createdAt", "2026-01-01T10:00",
                 "holder", "you")));
+        values.put("detail", Map.of("taskClass", "bug", "tags", "a,b", "deps", "", "status", "ready", "by", "you",
+                "at", "2026-01-01T10:30"));
         values.put("handover", Map.of("text", TEXT, "by", "you", "at", "2026-01-01T12:00"));
         values.put("decisions", List.of(Map.of("id", "d1", "summary", "yes", "rationale", "", "by", "you",
                 "at", "2026-01-01T11:00")));
@@ -87,13 +89,15 @@ class CoordLedgerTest {
         assertEquals(0, result.exit(), result.stderr());
         String file = Files.readString(root.resolve("kb/ledger/task-1.md"), StandardCharsets.UTF_8);
         List<Section> sections = LedgerMarkdown.parse(file);
-        assertEquals(List.of("task", "handover", "decision", "evidence", "event"),
+        assertEquals(List.of("task", "detail", "handover", "decision", "evidence", "event"),
                 sections.stream().map(Section::type).toList());
         assertEquals("Ship it", sections.get(0).fields().get("title"));
         assertEquals("2026-01-01T10:00", sections.get(0).fields().get("created"));
-        assertEquals(TEXT, sections.get(1).fields().get("text"));
-        assertEquals("", sections.get(2).fields().get("rationale"));
-        assertEquals(TEXT, sections.get(3).fields().get("summary"));
+        assertEquals("bug", sections.get(1).fields().get("class"));
+        assertEquals("ready", sections.get(1).fields().get("status"));
+        assertEquals(TEXT, sections.get(2).fields().get("text"));
+        assertEquals("", sections.get(3).fields().get("rationale"));
+        assertEquals(TEXT, sections.get(4).fields().get("summary"));
         assertEquals(file, LedgerMarkdown.render(sections));
     }
 
@@ -142,6 +146,18 @@ class CoordLedgerTest {
         assertEquals("v2", result.stdout().strip());
         assertTrue(requests.contains("/api/rpc/ledger.addEvidence "
                 + "{\"taskId\":\"task-1\",\"kind\":\"test\",\"ref\":\"log\",\"summary\":\"\"}"), requests.toString());
+    }
+
+    @Test
+    void describeSendsAllFourAndClearsWhatIsNotGiven(@TempDir Path root) throws Exception {
+        values.put("describe", true);
+
+        Result result = Fixtures.run(new CoordRecordLedger(environment), root, "describe", "task-1",
+                "--class", "bug", "--status", "done");
+
+        assertEquals(0, result.exit(), result.stderr());
+        assertTrue(requests.contains("/api/rpc/ledger.describe {\"taskId\":\"task-1\",\"taskClass\":\"bug\","
+                + "\"tags\":\"\",\"deps\":\"\",\"status\":\"done\"}"), requests.toString());
     }
 
     @Test

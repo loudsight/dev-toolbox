@@ -23,15 +23,15 @@ import tools.jackson.databind.JsonNode;
  * arguments or an environment that names no instance. See {@link LedgerInstance} for the environment.
  */
 @Command(name = "coord-record-ledger", mixinStandardHelpOptions = true,
-        description = "create, claim or release a task on the instance's work ledger, or record an event, evidence, "
-                + "decision or handover — use when coordinating through an instance")
+        description = "write an instance's work ledger: tasks, claims, evidence, decisions, handovers "
+                + "— use when coordinating through an instance")
 public final class CoordRecordLedger implements SynCommand {
 
     private static final String NAME = "coord-record-ledger";
 
     /** What to do, and the arguments of the operation it calls. */
     enum Action {
-        create("create"), claim("claim"), release("release"), event("addEvent"), evidence("addEvidence"),
+        create("create"), describe("describe"), claim("claim"), release("release"), event("addEvent"), evidence("addEvidence"),
         decision("addDecision"), handover("writeHandover");
 
         private final String operation;
@@ -61,6 +61,18 @@ public final class CoordRecordLedger implements SynCommand {
 
     @Option(names = "--rationale", description = "Why (decision)")
     private @Nullable String rationale;
+
+    @Option(names = "--class", description = "What sort of work it is (describe)")
+    private @Nullable String taskClass;
+
+    @Option(names = "--tags", description = "Its tags (describe)")
+    private @Nullable String tags;
+
+    @Option(names = "--deps", description = "What it waits on (describe)")
+    private @Nullable String deps;
+
+    @Option(names = "--status", description = "Where it stands (describe)")
+    private @Nullable String status;
 
     private final Map<String, String> environment;
 
@@ -132,6 +144,13 @@ public final class CoordRecordLedger implements SynCommand {
         }
         arguments.put("taskId", required(task, "TASK"));
         switch (chosen) {
+            // Replaces all four: one that is not given is cleared.
+            case describe -> {
+                arguments.put("taskClass", orBlank(taskClass));
+                arguments.put("tags", orBlank(tags));
+                arguments.put("deps", orBlank(deps));
+                arguments.put("status", required(status, "--status"));
+            }
             case event -> {
                 arguments.put("kind", required(kind, "--kind"));
                 arguments.put("detail", text());
@@ -143,7 +162,7 @@ public final class CoordRecordLedger implements SynCommand {
             }
             case decision -> {
                 arguments.put("summary", required(text(), "--text"));
-                arguments.put("rationale", rationale == null ? "" : rationale);
+                arguments.put("rationale", orBlank(rationale));
             }
             case handover -> arguments.put("text", required(text(), "--text or --text-file"));
             default -> {
@@ -165,6 +184,10 @@ public final class CoordRecordLedger implements SynCommand {
         } catch (IOException e) {
             throw new Missing("cannot read " + textFile + ": " + e.getClass().getSimpleName(), e);
         }
+    }
+
+    private static String orBlank(@Nullable String value) {
+        return value == null ? "" : value;
     }
 
     private static String required(@Nullable String value, String option) throws Missing {

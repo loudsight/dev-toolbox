@@ -24,7 +24,7 @@ final class LedgerMarkdown {
     }
 
     private static final String HEADER = "<!-- Exported by coord-export-ledger; the instance holds the live copy. -->";
-    private static final List<String> TYPES = List.of("task", "handover", "decision", "evidence", "event");
+    private static final List<String> TYPES = List.of("task", "detail", "handover", "decision", "evidence", "event");
     private static final Pattern HEADING = Pattern.compile("## ([a-z]+) (\\S+)");
     private static final Pattern LINE = Pattern.compile("- ([a-z]+): (.*)", Pattern.DOTALL);
     private static final Pattern BLOCK = Pattern.compile("- ([a-z]+) \\|");

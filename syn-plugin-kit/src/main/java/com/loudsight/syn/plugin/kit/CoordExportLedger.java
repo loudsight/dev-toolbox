@@ -27,8 +27,8 @@ import tools.jackson.databind.JsonNode;
  * when the environment does not name an instance. See {@link LedgerInstance} for the environment.
  */
 @Command(name = "coord-export-ledger", mixinStandardHelpOptions = true,
-        description = "export the instance's work ledger to markdown files — use to keep a copy of tasks, "
-                + "decisions, evidence and handovers in git")
+        description = "export an instance's work ledger as markdown — use when git should keep a copy "
+                + "of tasks, decisions and handovers")
 public final class CoordExportLedger implements SynCommand {
 
     private static final String NAME = "coord-export-ledger";
@@ -124,6 +124,10 @@ public final class CoordExportLedger implements SynCommand {
         List<LedgerMarkdown.Section> sections = new ArrayList<>();
         sections.add(section("task", "-", task, "title", "createdAt", "holder"));
         Map<String, String> argument = Map.of("taskId", id);
+        JsonNode detail = instance.call("detail", argument);
+        if (!detail.isNull()) {
+            sections.add(section("detail", "-", detail, "by", "at", "class", "tags", "deps", "status"));
+        }
         JsonNode handover = instance.call("handover", argument);
         if (!handover.isNull()) {
             sections.add(section("handover", "-", handover, "by", "at", "text"));
@@ -148,7 +152,8 @@ public final class CoordExportLedger implements SynCommand {
     private static LedgerMarkdown.Section section(String type, String id, JsonNode row, String... names) {
         Map<String, String> fields = new LinkedHashMap<>();
         for (String name : names) {
-            JsonNode value = row.path(name);
+            // The instance calls it taskClass, which the file's lower case field names do not allow.
+            JsonNode value = row.path("class".equals(name) ? "taskClass" : name);
             if (value.isString()) {
                 // A field name in the file is lower case letters only.
                 fields.put("createdAt".equals(name) ? "created" : name, value.stringValue());
