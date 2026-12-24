@@ -174,6 +174,20 @@ class SelfUpdateTest {
     }
 
     @Test
+    void aFailedMavenRunPrintsTheWarningAndErrorLinesAndNotTheRest() {
+        List<String> printed = new ArrayList<>();
+        String output = "[INFO] Compiling\n[WARNING] A.java:[3,4] unused variable\n"
+                + "[ERROR] warnings found and -Werror specified\n"
+                + "[INFO] filler\n".repeat(100) + "[INFO] BUILD FAILURE";
+
+        assertThrows(IllegalStateException.class, () -> SelfUpdate.mavenOrFail(List.of("package"),
+                ignoredOffline -> new com.loudsight.scriptkit.Cmd.Result(1, output), printed::add));
+
+        assertEquals(List.of("[WARNING] A.java:[3,4] unused variable", "[ERROR] warnings found and -Werror specified"),
+                printed.get(0).lines().toList());
+    }
+
+    @Test
     void tailOfShortOutputIsAllOfIt() {
         assertEquals("a" + System.lineSeparator() + "b" + System.lineSeparator(), SelfUpdate.tail("a\nb", 60));
         assertEquals("", SelfUpdate.tail("", 60));

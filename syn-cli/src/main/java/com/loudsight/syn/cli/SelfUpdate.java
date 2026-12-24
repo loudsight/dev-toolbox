@@ -209,14 +209,14 @@ final class SelfUpdate {
         Path pom = config.repoRoot().resolve(config.pom());
         Path freshLib = config.cache().resolve("lib.new");
         deleteTree(freshLib);
-        mavenOrFail(config, List.of("-q", "-f", pom.toString(), "-pl", ":syn-cli", "-am", "package", "-Dmaven.test.skip=true",
+        mavenOrFail(config, List.of("-f", pom.toString(), "-pl", ":syn-cli", "-am", "package", "-Dmaven.test.skip=true",
                 "-Dsyn.lib.dir=" + freshLib));
         swap(config.cache().resolve("lib.old"), freshLib, config.lib());
 
         if (config.plugins()) {
             Path freshPlugins = config.cache().resolve("plugins.new");
             deleteTree(freshPlugins);
-            mavenOrFail(config, List.of("-q", "-f", pom.toString(), "package", "-Dmaven.test.skip=true", "-Dsyn.plugins.dir=" + freshPlugins));
+            mavenOrFail(config, List.of("-f", pom.toString(), "package", "-Dmaven.test.skip=true", "-Dsyn.plugins.dir=" + freshPlugins));
             swapPlugins(config.cache().resolve("plugins.old"), freshPlugins, config.pluginsDir());
         }
     }
@@ -227,19 +227,27 @@ final class SelfUpdate {
 
     /**
      * Offline first, online as the fallback (the order scripts/syn uses). Maven's output is held back: a success
-     * logs one INFO line, a failure hands the last {@value #FAILURE_TAIL_LINES} lines of the online attempt's output (the
-     * compiler's complaint, which {@code -q} leaves as the only thing printed) to {@code onFailure} and throws.
+     * logs one INFO line, a failure hands the {@link #complaint} in the online attempt's output to {@code onFailure} and
+     * throws. Maven is not run with {@code -q}, which hides the compiler's warnings: under {@code -Werror} they are the cause.
      */
     static void mavenOrFail(List<String> goals, Function<Boolean, Cmd.Result> run, Consumer<String> onFailure) {
         Cmd.Result offline = run.apply(true);
         if (!offline.ok()) {
             Cmd.Result online = run.apply(false);
             if (!online.ok()) {
-                onFailure.accept(tail(online.stdout(), FAILURE_TAIL_LINES));
+                onFailure.accept(complaint(online.stdout(), FAILURE_TAIL_LINES));
                 throw new IllegalStateException("Maven failed (" + String.join(" ", goals) + "): output printed above");
             }
         }
         LOGGER.logInfo("syn rebuilt ({})", String.join(" ", goals));
+    }
+
+    /** The last {@code count} WARNING and ERROR lines of {@code output}; when it has none, its last {@code count} lines. */
+    static String complaint(String output, int count) {
+        String flagged = output.lines()
+                .filter(line -> line.contains("WARNING") || line.contains("ERROR"))
+                .collect(java.util.stream.Collectors.joining("\n"));
+        return tail(flagged.isEmpty() ? output : flagged, count);
     }
 
     /** The last {@code count} lines of {@code output}, each ending in a newline; empty output stays empty. */
