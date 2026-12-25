@@ -5,6 +5,9 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## Unreleased
 
+- **`worktree-land` refuses while the main tree is being built or verified**: a live Maven process whose `-f` pom (else
+  working directory) or any module of it resolves inside the main checkout or a sibling library clone, or a plan row with
+  status `verifying`. A build of a tree under `worktree.root` does not count. No action needed.
 - **`coord-import-ledger`** (new): copies the coordinator plan and backlog rows, their entry files, the landed ledger and
   the handover into an instance's work ledger. A task's title starts `<row id>: `, which is how a rerun finds it; only
   `--update` replaces what the instance already holds, and `--dry-run` writes nothing. No action needed.
