@@ -13,7 +13,9 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -27,7 +29,8 @@ import org.jspecify.annotations.Nullable;
  * A sandbox not proven to be this repository's ({@link Worktrees#notOwnedReason}) is refused before anything is run in it.
  * Refuses, changing nothing in the main tree, when the tree is dirty, the main tree is not on the branch, or the main
  * tree has uncommitted changes in a file the landing touches (its other dirty files are left alone). A rebase that
- * conflicts is aborted and reported. Never pushes. A landed tree is recorded {@code landed} in the worktree registry.
+ * conflicts is aborted and reported. Never pushes. Refused too while the main tree is being built or verified
+ * ({@link MainTreeBusy}). A landed tree is recorded {@code landed} in the worktree registry.
  *
  * <p>In the {@link WorktreeLayout#REPOS} layout the libraries are sibling worktrees instead of submodules: each with new
  * commits is rebased and the manifest moved to it in the tree ({@link ReposLanding}), then the library clones are
@@ -67,6 +70,12 @@ public final class TreeLanding {
 
     /** Lands the tree that holds {@code path} (null: the tree syn runs in). */
     public static int land(Context context, @Nullable Path path, Claim claim) {
+        return land(context, path, claim, MainTreeBusy::running);
+    }
+
+    /** As {@link #land(Context, Path, Claim)}, with the running Maven processes given by {@code running}. */
+    public static int land(Context context, @Nullable Path path, Claim claim,
+            Supplier<List<MainTreeBusy.MavenProcess>> running) {
         Path main = Worktrees.mainTree(context);
         WorktreeSettings settings = WorktreeSettings.load(main);
         Path root = Worktrees.root(main);
@@ -83,6 +92,10 @@ public final class TreeLanding {
         String claimProblem = claimProblem(claim.verifyLine(), claim.noVerifyReason());
         if (claimProblem != null) {
             return refuse(context, claimProblem, List.of());
+        }
+        Optional<String> busy = MainTreeBusy.reason(main, running);
+        if (busy.isPresent()) {
+            return refuse(context, busy.get(), List.of());
         }
         Landing landing = new Landing(main, root, sandbox, settings.branch(), settings, claim);
         return land(context, landing);

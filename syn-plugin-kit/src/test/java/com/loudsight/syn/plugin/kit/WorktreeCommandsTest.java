@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.loudsight.scriptkit.Cmd;
+import com.loudsight.syn.core.worktree.MainTreeBusy;
 import com.loudsight.syn.plugin.kit.Fixtures.Result;
 import com.loudsight.syn.spi.Tier;
 import java.nio.file.Files;
@@ -196,6 +197,30 @@ class WorktreeCommandsTest {
         assertEquals("f", Files.readString(main.resolve("feature.txt")));
         assertEquals("dirty", Files.readString(main.resolve("unrelated.txt")));
         assertEquals("dirty edit", Files.readString(main.resolve("other.txt")));
+    }
+
+    @Test
+    void landRefusesWhileMavenBuildsTheMainTreeButNotForAWorkerTreeBuild() throws Exception {
+        Path tree = newTree("busy");
+        commitFile(tree, "feature.txt", "f");
+        String before = rev(main, "main");
+
+        Result refused = Fixtures.run(landWhileBuilding(main), main, tree.toString(), "--verify-line", PASS);
+
+        assertEquals(1, refused.exit());
+        assertTrue(refused.stderr().contains("Maven is building the main tree"), refused.stderr());
+        assertEquals(before, rev(main, "main"));
+
+        Result landed = Fixtures.run(landWhileBuilding(tree), main, tree.toString(), "--verify-line", PASS);
+
+        assertEquals(0, landed.exit(), landed.stderr());
+    }
+
+    private static WorktreeLand landWhileBuilding(Path cwd) {
+        WorktreeLand land = new WorktreeLand();
+        land.running(() -> List.of(new MainTreeBusy.MavenProcess(7,
+                List.of("org.codehaus.plexus.classworlds.launcher.Launcher", "verify"), cwd)));
+        return land;
     }
 
     @Test

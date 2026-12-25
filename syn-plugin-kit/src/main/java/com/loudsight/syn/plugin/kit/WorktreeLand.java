@@ -1,11 +1,13 @@
 package com.loudsight.syn.plugin.kit;
 
+import com.loudsight.syn.core.worktree.MainTreeBusy;
 import com.loudsight.syn.core.worktree.TreeLanding;
 import com.loudsight.syn.spi.Context;
 import com.loudsight.syn.spi.SynCommand;
 import com.loudsight.syn.spi.Tier;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -16,7 +18,7 @@ import picocli.CommandLine.Parameters;
  * tree. The tree is rebased onto the branch; each submodule whose pointer the tree changed is rebased onto the main
  * tree's submodule branch; submodules are fast-forwarded first and the superproject last. Refuses, changing nothing in
  * the main tree, when the tree is dirty, the main tree is not on the branch, or the main tree has uncommitted changes in a
- * file the landing touches. A rebase that conflicts is aborted and reported. Never pushes.
+ * file the landing touches, or while the main tree is being built or verified. A rebase that conflicts is aborted and reported. Never pushes.
  *
  * <p>Land gate: the caller must pass the worker's quoted {@code mvn -o verify} result line ({@code --verify-line}), which
  * must say {@code BUILD SUCCESS}, contain no {@code FAILURE}/{@code ERROR} and report no {@code Failures:}/{@code Errors:}
@@ -29,7 +31,8 @@ import picocli.CommandLine.Parameters;
                 "         syn worktree-land /path/to/wt/docs/<tree> --no-verify-claim \"docs-only change, no code\"",
                 "Requires the worker's quoted `mvn -o verify` result line (--verify-line) or, for a non-code change, --no-verify-claim REASON.",
                 "Refused (exit 1, nothing changed) when neither is given, both are, the line lacks BUILD SUCCESS, contains FAILURE or ERROR,"
-                        + " or reports Failures/Errors above 0. Each land's claim is logged to the worktree root's .land-claims.tsv."})
+                        + " or reports Failures/Errors above 0.",
+                "Refused too while a Maven build reads the main tree or a plan row is `verifying`. Each land's claim is logged to the worktree root's .land-claims.tsv."})
 public final class WorktreeLand implements SynCommand {
 
     @Parameters(arity = "0..1", paramLabel = "PATH", description = "The tree to land (default: the tree syn runs in)")
@@ -43,6 +46,13 @@ public final class WorktreeLand implements SynCommand {
             description = "Land without a verify line (a non-code change); the reason is logged")
     @Nullable String noVerifyReason;
 
+    /** The running Maven processes; replaced in tests. */
+    private Supplier<List<MainTreeBusy.MavenProcess>> running = MainTreeBusy::running;
+
+    void running(Supplier<List<MainTreeBusy.MavenProcess>> processes) {
+        running = processes;
+    }
+
     @Override
     public Tier tier() {
         return Tier.LOCAL_MUTATE;
@@ -55,6 +65,6 @@ public final class WorktreeLand implements SynCommand {
 
     @Override
     public int run(Context context) {
-        return TreeLanding.land(context, path, new TreeLanding.Claim(verifyLine, noVerifyReason));
+        return TreeLanding.land(context, path, new TreeLanding.Claim(verifyLine, noVerifyReason), running);
     }
 }
