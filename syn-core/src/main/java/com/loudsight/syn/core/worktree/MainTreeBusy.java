@@ -28,12 +28,14 @@ import org.xml.sax.SAXException;
 
 /**
  * Whether the main tree is being built or verified, so that nothing may be landed on it. Decided from what is true at
- * the moment of asking: a plan row whose status is {@value #VERIFYING}, or a live Maven process building the main tree
+ * the moment of asking: a plan row whose status is {@value #VERIFYING}, with nothing in its blocked-by cell and a module
+ * that is a path inside the main tree (else it waits, or is verified elsewhere), or a live Maven process building the main tree
  * or one of its library clones. A Maven process is judged by its {@code -f} pom (else its working directory) and every
  * module that pom reaches, symlinks resolved, so an aggregator elsewhere that lists or links main-tree modules counts
  * and a build of a tree under the worktree root does not.
  *
- * <p>Not seen: the time between two builds of one verification (the {@value #VERIFYING} status covers it), builds that
+ * <p>Not seen: the time between two builds of one verification (a {@value #VERIFYING} row as above covers it, one that
+ * names only library clones does not), builds that
  * are not a Maven JVM (an IDE's compiler, mvnd), and processes of another user.
  */
 public final class MainTreeBusy {
@@ -102,10 +104,18 @@ public final class MainTreeBusy {
             throw new UncheckedIOException(e);
         }
         List<String> ids = plan.table().map(table -> table.rows().stream().map(row -> EntryRow.of(table, row))
-                .filter(row -> VERIFYING.equals(row.status())).map(EntryRow::id).toList()).orElse(List.of());
+                .filter(row -> VERIFYING.equals(row.status()) && row.blockedBy().isEmpty() && inTree(main, row.modules()))
+                .map(EntryRow::id).toList()).orElse(List.of());
         return ids.isEmpty() ? Optional.empty()
                 : Optional.of("the main tree is being verified: " + String.join(", ", ids) + " has status "
                         + VERIFYING + " (when its verification ends, set it with coord-set-cell or close the row)");
+    }
+
+    /** Whether a module of the comma-separated cell is a path in the main tree itself; a symlink out of it is not. */
+    private static boolean inTree(Path main, String modules) {
+        Path tree = real(main);
+        return Arrays.stream(modules.replace("`", "").split(",")).map(String::strip).filter(module -> !module.isEmpty())
+                .map(main::resolve).anyMatch(path -> Files.exists(path) && real(path).startsWith(tree));
     }
 
     private static Optional<String> build(Path main, List<MavenProcess> running) {

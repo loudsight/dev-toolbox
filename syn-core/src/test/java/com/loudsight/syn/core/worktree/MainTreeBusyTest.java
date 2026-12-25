@@ -95,13 +95,25 @@ class MainTreeBusyTest {
         assertTrue(reason(null, "verify").isPresent());
     }
 
+    private Optional<String> planned(String... rows) throws IOException {
+        Files.writeString(main.resolve("plan.md"),
+                "| id | status | modules | blocked-by |\n|---|---|---|---|\n" + String.join("\n", rows) + "\n");
+        return MainTreeBusy.reason(main, List::of);
+    }
+
     @Test
-    void aVerifyingRowCountsAndOtherStatusesDoNot() throws IOException {
-        String table = "| id | status |\n|---|---|\n| T-A | done-unlanded |\n";
-        Files.writeString(main.resolve("plan.md"), table);
-        assertEquals(Optional.empty(), MainTreeBusy.reason(main, List::of));
-        Files.writeString(main.resolve("plan.md"), table + "| T-B | verifying |\n");
-        assertTrue(MainTreeBusy.reason(main, List::of).orElse("").contains("T-B"));
+    void aVerifyingRowOfTheMainTreeCounts() throws IOException {
+        String why = planned("| T-A | done-unlanded | module | - |", "| T-B | verifying | `module`,build | - |")
+                .orElse("");
+        assertTrue(why.contains("T-B") && !why.contains("T-A"), why);
+    }
+
+    @Test
+    void aVerifyingRowThatWaitsOrIsVerifiedElsewhereDoesNotCount() throws IOException {
+        Files.createSymbolicLink(main.resolve("kb"), scratch);
+        assertEquals(Optional.empty(), planned("| T-WAIT | verifying | module | after T-LIB |",
+                "| T-LIB | verifying | ../lib | - |", "| T-KB | verifying | ../lib,kb | - |",
+                "| T-NONE | verifying | - | - |"));
     }
 
     @Test
