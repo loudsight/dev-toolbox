@@ -51,7 +51,8 @@ public final class CoordAddItem implements SynCommand {
             description = "coord-next lists the item once those entries have landed")
     List<String> after = new ArrayList<>();
 
-    @Option(names = "--live", description = "Add to the plan: only handed-over work or a pending owner question")
+    @Option(names = "--live", description = "Add to the plan: only handed-over work or a pending "
+            + "owner question, marked [handed-over], [owner] or [waiting: owner: ...]")
     boolean live;
 
     @Option(names = "--plan", paramLabel = "FILE", description = "The plan (default: coord.plan, kb/plans/coordinator-plan.md under the repo root)")

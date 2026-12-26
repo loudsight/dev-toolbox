@@ -61,7 +61,8 @@ public final class BacklogEdit {
 
     /**
      * The Open item line for a new follow-up: {@code - [ ] text (source; today)} with its gate markers. Refused for
-     * text that is not one line, a gate on a {@code live} item, or a gate that could not work.
+     * text that is not one line, a gate on a {@code live} item, a {@code live} item that is neither handed over nor a
+     * pending owner question, or a gate that could not work.
      */
     public String item(String text, String source, LocalDate today, @Nullable LocalDate due, List<String> after,
             boolean live, Set<String> landed) {
@@ -72,6 +73,11 @@ public final class BacklogEdit {
         }
         if (live && (due != null || !after.isEmpty())) {
             throw new CoordRowClose.Refusal("--due and --after gate a backlog item; they do not go with --live");
+        }
+        if (live && !LiveOnly.item(text)) {
+            throw new CoordRowClose.Refusal("--live takes only handed-over work or a pending owner question: mark "
+                    + "the text [handed-over], [owner] or [waiting: owner: <action>], or drop --live to add it to "
+                    + "the backlog");
         }
         CoordPlan parsedPlan = CoordPlan.parse(plan.content());
         CoordPlan parsedBacklog = CoordPlan.parse(backlog.content());

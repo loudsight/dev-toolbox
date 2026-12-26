@@ -190,6 +190,7 @@ public final class EntryAdd {
     private static Outcome addRow(CoordPlan plan, CoordPlan.Table table, Request request, List<String> warnings) {
         List<String> cells = cells(table, request);
         String row = "| " + String.join(" | ", cells) + " |";
+        refuseNotLive(table, request, row);
         int after = table.rows().isEmpty() ? table.headerLine() + 1 : table.rows().getLast().line();
         PlanInsert insert = PlanInsert.after(plan, after, row);
         verifyRow(plan, insert, cells);
@@ -198,6 +199,16 @@ public final class EntryAdd {
                 pointer ? EntryFiles.cell(request.id()) : null,
                 pointer ? EntryFiles.render(request.id(), request.goal(), request.verify(), request.nextAction(),
                         request.why()) : null, warnings);
+    }
+
+    private static void refuseNotLive(CoordPlan.Table table, Request request, String row) {
+        String blockedBy = request.blockedBy() == null ? "" : request.blockedBy();
+        if (!LiveOnly.row(row, request.id(), blockedBy, table)) {
+            throw new CoordRowClose.Refusal(request.id() + " is neither handed over nor a pending owner question, so "
+                    + "it does not go in the plan: start --goal with [handed-over] if it was handed over, give "
+                    + "--blocked-by 'owner: <action>' if it waits on the owner, or leave out --class to park it in "
+                    + "the backlog");
+        }
     }
 
     private static List<String> cells(CoordPlan.Table table, Request request) {
