@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 class CoordAddEntryTest {
 
     private static final String TODAY = "2026-11-20";
-    private static final String NEW_ROW = "| T-NEW | fix a \\| b | - | ready | - | mvn | - | obj-revenue | enabler | "
+    private static final String NEW_ROW = "| T-NEW | [handed-over] fix a \\| b | - | ready | - | mvn | - | obj-revenue | enabler | "
             + "owner 2026-11-20 | mod-a, kb, host:dev | - |";
     private static final String PARKED = "- [ ] PARKED T-NEW: fix it, names no class "
             + "(source: coord-add-entry; 2026-11-20)";
@@ -50,7 +50,7 @@ class CoordAddEntryTest {
     }
 
     private static List<String> args(Path plan, String... extra) {
-        List<String> args = new ArrayList<>(List.of("T-NEW", "--goal", "fix a | b", "--verify", "mvn", "--modules",
+        List<String> args = new ArrayList<>(List.of("T-NEW", "--goal", "[handed-over] fix a | b", "--verify", "mvn", "--modules",
                 "mod-a, kb, host:dev", "--plan", plan.toString(), "--today", TODAY));
         args.addAll(List.of(extra));
         return args;
@@ -108,7 +108,7 @@ class CoordAddEntryTest {
         Path plan = Fixtures.write(root.resolve("work/queue.md"), fixture("tags/plan-add-entry.md"));
         Fixtures.write(root.resolve(".syn/config.properties"), "coord.plan=work/queue.md\n");
 
-        Result result = add(root, List.of("T-NEW", "--goal", "fix a | b", "--verify", "mvn", "--modules",
+        Result result = add(root, List.of("T-NEW", "--goal", "[handed-over] fix a | b", "--verify", "mvn", "--modules",
                 "mod-a, kb, host:dev", "--class", "enabler", "--serves", "obj-revenue", "--why", "owner 2026-11-20",
                 "--today", TODAY, "--apply"));
 
@@ -226,6 +226,52 @@ class CoordAddEntryTest {
         assertTrue(past.stderr().contains("--due 2026-11-19 is before today"), past.stderr());
         assertEquals(0, future.exit(), future.stderr());
         assertTrue(future.stdout().contains("| fixed-date due 2026-12-31 est 2d |"), future.stdout());
+    }
+
+    @Test
+    void aRowNeitherHandedOverNorWaitingOnTheOwnerIsRefusedAndWritesNothing(@TempDir Path root) throws Exception {
+        Path plan = pointerSetUp(root);
+        byte[] before = Files.readAllBytes(plan);
+        for (String goal : List.of("fix it", "quote `[handed-over]` only", "[owner] fix it",
+                "a".repeat(60) + " [handed-over]")) {
+            List<String> args = tagged(plan, "--apply");
+            args.set(args.indexOf("[handed-over] fix a | b"), goal);
+
+            Result result = add(root, args);
+
+            assertEquals(4, result.exit(), goal + " " + result.stdout());
+            assertTrue(result.stderr().contains("start --goal with [handed-over]"), result.stderr());
+            assertArrayEquals(before, Files.readAllBytes(plan));
+            assertFalse(Files.exists(root.resolve("entries/T-NEW.md")), goal);
+        }
+    }
+
+    @Test
+    void aRowBlockedByTheOwnerNeedsNoHandOverMark(@TempDir Path root) throws Exception {
+        Path plan = setUp(root);
+        List<String> args = tagged(plan, "--blocked-by", "owner: pick one", "--apply");
+        args.set(args.indexOf("[handed-over] fix a | b"), "fix it");
+
+        Result result = add(root, args);
+
+        assertEquals(0, result.exit(), result.stderr());
+        assertTrue(text(plan).contains("| T-NEW | fix it |"), text(plan));
+    }
+
+    @Test
+    void aRowThatARowOfThePlanIsBlockedByNeedsNoHandOverMark(@TempDir Path root) throws Exception {
+        Path plan = setUp(root);
+        String waiting = "| T-W | wait | - | blocked | - | mvn | - | none | tooling | - | - | T-NEW |";
+        List<String> lines = new ArrayList<>(text(plan).lines().toList());
+        lines.add(14, waiting);
+        Files.writeString(plan, String.join("\n", lines) + "\n", StandardCharsets.UTF_8);
+        List<String> args = tagged(plan, "--apply");
+        args.set(args.indexOf("[handed-over] fix a | b"), "fix it");
+
+        Result result = add(root, args);
+
+        assertEquals(0, result.exit(), result.stderr());
+        assertTrue(text(plan).contains("| T-NEW | fix it |"), text(plan));
     }
 
     @Test
@@ -409,7 +455,7 @@ class CoordAddEntryTest {
     }
 
     private static final String POINTER_ROW = "| T-NEW | ready | enabler | obj-revenue | mod-a, kb, host:dev | - | - | "
-            + "fix a \\| b | entries/T-NEW.md |";
+            + "[handed-over] fix a \\| b | entries/T-NEW.md |";
 
     private static String validEntry(String id) {
         return "# " + id + "\n\n## Goal\n\ng\n\n## Verify\n\nv\n\n## Next action\n\nn\n\n## Why\n\n-\n";
@@ -443,7 +489,7 @@ class CoordAddEntryTest {
 
                 ## Goal
 
-                fix a | b
+                [handed-over] fix a | b
 
                 ## Verify
 
@@ -468,15 +514,16 @@ class CoordAddEntryTest {
     void aPointerRowTitleIsTheFirst60CharsOfTheGoalAndTheEntryFileKeepsTheFullGoal(@TempDir Path root)
             throws Exception {
         Path plan = pointerSetUp(root);
-        String goal = "a".repeat(59) + "b tail beyond the sixty character title limit";
+        String title = "[handed-over] " + "a".repeat(45) + "b";
+        String goal = title + " tail beyond the sixty character title limit";
         List<String> args = new ArrayList<>(tagged(plan, "--apply"));
-        args.set(args.indexOf("fix a | b"), goal);
+        args.set(args.indexOf("[handed-over] fix a | b"), goal);
 
         Result applied = add(root, args);
 
         assertEquals(0, applied.exit(), applied.stderr());
         String row = text(plan).lines().filter(line -> line.contains("T-NEW")).findFirst().orElseThrow();
-        assertTrue(row.contains("| " + "a".repeat(59) + "b |"), row);
+        assertTrue(row.contains("| " + title + " |"), row);
         assertFalse(row.contains("tail beyond"), row);
         assertTrue(text(root.resolve("entries/T-NEW.md")).contains(goal));
     }

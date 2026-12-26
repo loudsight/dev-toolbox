@@ -36,8 +36,9 @@ import picocli.CommandLine.Parameters;
  * Adds one {@code ready} entry to the coordinator plan ({@link EntryAdd}): the row goes after the entries table's last
  * row, every other byte kept. An entry with no {@code --serves} is refused (exit 4, listing the valid ids); one with no
  * {@code --class} is not written as a row; it is
- * parked as an Open item in the {@link Backlog} instead and the command exits 4. Other refusals (an id in the plan or
- * the backlog, unresolved serves id, enabler or expedite without a checkable why, unknown module path, a header without
+ * parked as an Open item in the {@link Backlog} instead and the command exits 4. Other refusals (a row that is neither
+ * handed over ({@code [handed-over]} in the goal) nor waiting on the owner ({@code --blocked-by 'owner: ...'}) nor
+ * named as a blocker by a row of the plan, an id in the plan or the backlog, unresolved serves id, enabler or expedite without a checkable why, unknown module path, a header without
  * the tag columns, the file to write dirty in kb or changed since it was read) exit 4 naming the fix; malformed
  * arguments exit 2. Dry run unless {@code --apply}; {@code --commit-kb} commits the written paths alone in kb and never
  * pushes. {@code --json} is syn's global flag.
@@ -45,7 +46,7 @@ import picocli.CommandLine.Parameters;
 @Command(name = "coord-add-entry", mixinStandardHelpOptions = true,
         description = "add one tagged ready entry to the coordinator plan (dry run by default) — use when queueing new "
                 + "coordinator work",
-        footer = "Example: syn coord-add-entry T-FOO --goal 'fix x' --verify 'mvn -o verify' --modules build/syn "
+        footer = "Example: syn coord-add-entry T-FOO --goal '[handed-over] fix x'--verify 'mvn -o verify' --modules build/syn "
                 + "--class enabler --serves obj-revenue --why 'owner 2026-11-20' --apply --commit-kb")
 public final class CoordAddEntry implements SynCommand {
 
@@ -54,7 +55,8 @@ public final class CoordAddEntry implements SynCommand {
     @Parameters(index = "0", paramLabel = "ID", description = "The new entry id, e.g. T-FOO")
     String id = "";
 
-    @Option(names = "--goal", required = true, paramLabel = "TEXT", description = "What the entry delivers")
+    @Option(names = "--goal", required = true, paramLabel = "TEXT", description = "What the entry delivers; starts "
+            + "[handed-over] for handed-over work")
     String goal = "";
 
     @Option(names = "--verify", required = true, paramLabel = "TEXT", description = "How its result is verified")

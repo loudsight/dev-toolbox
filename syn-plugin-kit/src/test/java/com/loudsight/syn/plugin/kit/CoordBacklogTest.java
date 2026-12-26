@@ -83,12 +83,35 @@ class CoordBacklogTest {
                 text(backlog));
         String backlogText = text(backlog);
 
-        Result live = run(new CoordAddItem(), "owner: pick one", "--live", "--apply");
+        Result live = run(new CoordAddItem(), "[owner] pick one", "--live", "--apply");
 
         assertEquals(0, live.exit(), live.stderr());
         assertEquals(PLAN.replace(LAST_ITEM,
-                LAST_ITEM + "- [ ] owner: pick one (coordinator; 2026-11-20)\n"), text(plan));
+                LAST_ITEM + "- [ ] [owner] pick one (coordinator; 2026-11-20)\n"), text(plan));
         assertEquals(backlogText, text(backlog));
+    }
+
+    @Test
+    void aLiveItemNeitherHandedOverNorAnOwnerQuestionIsRefused() throws Exception {
+        for (String refused : List.of("check the logs", "owner: pick one", "[note] seen", "[waiting: until: later] x",
+                "[waiting: owner: pick] then do", "quote `[owner]` only")) {
+            Result result = run(new CoordAddItem(), refused, "--live", "--apply");
+
+            assertEquals(1, result.exit(), refused + " " + result.stdout());
+            assertTrue(result.stderr().contains("drop --live to add it to the backlog"), result.stderr());
+            assertEquals(PLAN, text(plan));
+            assertFalse(Files.exists(backlog), refused);
+        }
+    }
+
+    @Test
+    void aLiveItemMarkedHandedOverOrOwnerIsAdded() throws Exception {
+        for (String accepted : List.of("[handed-over] do it", "[owner] pick")) {
+            Result result = run(new CoordAddItem(), accepted, "--live", "--apply");
+
+            assertEquals(0, result.exit(), accepted + " " + result.stderr());
+            assertTrue(text(plan).contains("- [ ] " + accepted + " (coordinator; 2026-11-20)\n"), text(plan));
+        }
     }
 
     @Test
@@ -158,13 +181,13 @@ class CoordBacklogTest {
         Fixtures.write(root.resolve(".syn/config.properties"), "coord.plan=work/queue.md\n");
         Fixtures.write(root.resolve("work/entries/T-RUN.md"), "# T-RUN\n");
 
-        Result add = Fixtures.run(new CoordAddItem(), root, "owner: pick one", "--live", "--today", TODAY, "--apply");
+        Result add = Fixtures.run(new CoordAddItem(), root, "[owner] pick one", "--live", "--today", TODAY, "--apply");
         Result close = Fixtures.run(new CoordCloseItem(), root, "owner question", "--evidence", "seen", "--today",
                 TODAY, "--session", "s1", "--apply");
 
         assertEquals(0, add.exit(), add.stderr());
         assertEquals(0, close.exit(), close.stderr());
-        assertTrue(text(other).contains("owner: pick one"), text(other));
+        assertTrue(text(other).contains("[owner] pick one"), text(other));
         assertFalse(text(other).contains("keep T-RUN?"), text(other));
         assertEquals(PLAN, text(plan));
         assertTrue(text(root.resolve("work/archive/coordinator-done.md")).contains("keep T-RUN?"));
