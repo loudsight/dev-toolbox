@@ -94,7 +94,7 @@ class CoordBacklogTest {
     @Test
     void aLiveItemNeitherHandedOverNorAnOwnerQuestionIsRefused() throws Exception {
         for (String refused : List.of("check the logs", "owner: pick one", "[note] seen", "[waiting: until: later] x",
-                "quote `[owner]` only")) {
+                "[waiting: owner: pick] then do", "quote `[owner]` only")) {
             Result result = run(new CoordAddItem(), refused, "--live", "--apply");
 
             assertEquals(1, result.exit(), refused + " " + result.stdout());
@@ -105,9 +105,8 @@ class CoordBacklogTest {
     }
 
     @Test
-    void aLiveItemMarkedHandedOverOrWaitingOnTheOwnerIsAdded() throws Exception {
-        for (String accepted : List.of("[handed-over] do it", "[owner] pick", "[waiting: owner: pick] then do",
-                "[waiting: until: later; Owner: pick] then do more")) {
+    void aLiveItemMarkedHandedOverOrOwnerIsAdded() throws Exception {
+        for (String accepted : List.of("[handed-over] do it", "[owner] pick")) {
             Result result = run(new CoordAddItem(), accepted, "--live", "--apply");
 
             assertEquals(0, result.exit(), accepted + " " + result.stderr());

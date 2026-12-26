@@ -52,7 +52,7 @@ public final class CoordAddItem implements SynCommand {
     List<String> after = new ArrayList<>();
 
     @Option(names = "--live", description = "Add to the plan: only handed-over work or a pending "
-            + "owner question, marked [handed-over], [owner] or [waiting: owner: ...]")
+            + "owner question, marked [handed-over] or [owner]")
     boolean live;
 
     @Option(names = "--plan", paramLabel = "FILE", description = "The plan (default: coord.plan, kb/plans/coordinator-plan.md under the repo root)")

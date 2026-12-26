@@ -76,8 +76,7 @@ public final class BacklogEdit {
         }
         if (live && !LiveOnly.item(text)) {
             throw new CoordRowClose.Refusal("--live takes only handed-over work or a pending owner question: mark "
-                    + "the text [handed-over], [owner] or [waiting: owner: <action>], or drop --live to add it to "
-                    + "the backlog");
+                    + "the text [handed-over] or [owner], or drop --live to add it to the backlog");
         }
         CoordPlan parsedPlan = CoordPlan.parse(plan.content());
         CoordPlan parsedBacklog = CoordPlan.parse(backlog.content());

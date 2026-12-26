@@ -15,8 +15,6 @@ final class LiveOnly {
     private static final String OWNER = "[owner]";
     private static final String OWNER_GATE = "owner:";
     private static final Pattern CODE = Pattern.compile("`[^`]*`");
-    /** A waiting mark; its group is the {@code ;}-separated gates. */
-    private static final Pattern WAITING = Pattern.compile("\\[waiting:([^\\]]*)\\]");
 
     private LiveOnly() {
     }
@@ -24,8 +22,7 @@ final class LiveOnly {
     /** Whether an Open item with {@code text} may be in the plan. */
     static boolean item(String text) {
         String bare = unquoted(text);
-        return bare.contains(HANDED_OVER) || bare.contains(OWNER)
-                || WAITING.matcher(bare).results().anyMatch(mark -> onOwner(mark.group(1)));
+        return bare.contains(HANDED_OVER) || bare.contains(OWNER);
     }
 
     /**
