@@ -5,6 +5,8 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## Unreleased
 
+- **`coord-close-row` no longer deletes `.syn-cache` files.** It removed every test-session cookie jar and every uncited
+  deploy log over 14 days old, whichever row was closing. A repository that relied on that to prune them does it itself.
 - **`worktree-sweep` keeps a fresh unlanded tree recorded `done-unlanded`** until it has been idle for
   `worktree.sweep.idle-hours`, instead of archiving and removing it at once. No action needed.
 - **`coord-close-row --evidence` saves each removed Open item** to `archive/coordinator-done.md` beside the plan, as
