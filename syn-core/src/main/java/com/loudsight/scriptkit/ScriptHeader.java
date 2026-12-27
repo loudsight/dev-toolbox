@@ -59,7 +59,7 @@ public final class ScriptHeader {
         }
         Optional<Path> script = Env.script();
         if (script.isEmpty()) {
-            out.println("no header: JX_SCRIPT is not set - run through scripts/jx");
+            out.println("no header: JX_SCRIPT is not set - set it to the script's source file");
             return true;
         }
         read(script.get()).forEach((field, value) -> out.println(field + ": " + value));

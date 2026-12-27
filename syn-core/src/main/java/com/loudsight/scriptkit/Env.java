@@ -8,8 +8,8 @@ import java.util.Optional;
 import java.util.TreeMap;
 
 /**
- * The environment a script runs in. {@code scripts/jx} exports {@code REPO_ROOT} and
- * {@code JX_SCRIPT}; everything else comes from the caller's environment ({@code scripts/myEnv.sh}).
+ * The environment a script runs in. A script launcher may export {@code REPO_ROOT} and
+ * {@code JX_SCRIPT}; everything else comes from the caller's environment.
  */
 public final class Env {
 
@@ -39,7 +39,7 @@ public final class Env {
         throw new IllegalStateException("not inside a repo (no .syn, AGENTS.md + .git, or .git above " + start + ")");
     }
 
-    /** The running script's source file, as set by {@code scripts/jx}. */
+    /** The running script's source file, as named by {@code JX_SCRIPT}. */
     public static Optional<Path> script() {
         return get("JX_SCRIPT").map(Path::of);
     }
@@ -50,7 +50,7 @@ public final class Env {
 
     public static String require(String name) {
         return get(name).orElseThrow(() -> new IllegalStateException(
-                name + " is not set - run through scripts/jx after sourcing scripts/myEnv.sh"));
+                name + " is not set - set it in the environment"));
     }
 
     public static Path workRoot() {
@@ -82,7 +82,7 @@ public final class Env {
         return changed;
     }
 
-    /** {@code APP_ENV}; environment-specific behaviour keys on this, never on Spring profiles. */
+    /** {@code APP_ENV}, the name of the environment the script acts for, when set. */
     public static Optional<String> appEnv() {
         return get("APP_ENV");
     }

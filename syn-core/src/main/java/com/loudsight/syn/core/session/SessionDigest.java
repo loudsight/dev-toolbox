@@ -285,8 +285,7 @@ public final class SessionDigest {
     }
 
     /**
-     * Cache-read weight: 0.05 on Sonnet 5.5 and Opus 5.5, 0.1 otherwise (kb/decisions/session-context-rule.md, Units; the
-     * task brief said 0.1 throughout, the kb decision differs for the 5.5 models and is followed).
+     * Cache-read weight: 0.05 on Sonnet 5.5 and Opus 5.5, 0.1 otherwise.
      */
     public static double readWeight(String model) {
         return FIVE_FIVE.matcher(model).find() ? READ_WEIGHT_55 : READ_WEIGHT;

@@ -16,8 +16,8 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Commands on the deploy host, with the host rules from kb/recipes/deploy-host.md built in: {@code bash -ic} so
- * PATH tools resolve, and plain {@code docker} - {@code docker compose} silently shows nothing there.
+ * Commands on a deploy host, run over ssh in {@code bash -ic} so tools that the host's shell start-up puts on the PATH
+ * resolve.
  *
  * <p>Which host, and where its checkout lives, is configuration, never code (this library is shared). {@link #host()}
  * and {@link #checkout()} each take the first of: a system property ({@code syn.deploy.host}, {@code
@@ -151,11 +151,8 @@ public final class DeployHost {
         return build(true, command);
     }
 
-    /** A {@code docker} command on the host. Refuses {@code compose}. */
+    /** A {@code docker} command on the host. */
     public static Cmd docker(String... args) {
-        if (args.length > 0 && "compose".equals(args[0])) {
-            throw new IllegalArgumentException("docker compose shows nothing on the deploy host - use plain docker");
-        }
         return ssh(Stream.concat(Stream.of("docker"), Stream.of(args)).toArray(String[]::new));
     }
 
