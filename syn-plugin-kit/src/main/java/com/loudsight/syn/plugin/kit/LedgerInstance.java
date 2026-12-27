@@ -31,6 +31,9 @@ final class LedgerInstance {
     static final String SECRET_ENV = "AGENT_CLIENT_SECRET";
     /** Further request headers, one {@code Name: value} a line, for whatever stands in front of the instance. */
     static final String HEADERS_ENV = "SYN_REMOTE_HEADERS";
+    /** The service token of an access proxy in front of the instance, sent only when both are set. */
+    static final String ACCESS_ID_ENV = "CF_ACCESS_CLIENT_ID";
+    static final String ACCESS_SECRET_ENV = "CF_ACCESS_CLIENT_SECRET";
 
     static final String READ_SCOPE = "ledger:read";
     static final String WRITE_SCOPE = "ledger:read ledger:write";
@@ -103,7 +106,21 @@ final class LedgerInstance {
             throw new Failure("set " + URL_ENV + " to the instance's address and " + SECRET_ENV
                     + " to its agent client secret", true);
         }
-        return new LedgerInstance(address(url), secret, scope, headers(environment.getOrDefault(HEADERS_ENV, "")));
+        List<String[]> headers = new ArrayList<>(accessHeaders(environment));
+        headers.addAll(headers(environment.getOrDefault(HEADERS_ENV, "")));
+        return new LedgerInstance(address(url), secret, scope, headers);
+    }
+
+    private static List<String[]> accessHeaders(Map<String, String> environment) throws Failure {
+        String id = environment.getOrDefault(ACCESS_ID_ENV, "").strip();
+        String secret = environment.getOrDefault(ACCESS_SECRET_ENV, "").strip();
+        if (id.isEmpty() || secret.isEmpty()) {
+            return List.of();
+        }
+        if (!HEADER_VALUE.matcher(id).matches() || !HEADER_VALUE.matcher(secret).matches()) {
+            throw new Failure(ACCESS_ID_ENV + " and " + ACCESS_SECRET_ENV + " must be printable ASCII", true);
+        }
+        return List.of(new String[] {"CF-Access-Client-Id", id}, new String[] {"CF-Access-Client-Secret", secret});
     }
 
     private static List<String[]> headers(String lines) throws Failure {

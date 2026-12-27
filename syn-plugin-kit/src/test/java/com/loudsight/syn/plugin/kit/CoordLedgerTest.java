@@ -32,6 +32,7 @@ class CoordLedgerTest {
 
     private final Map<String, Object> values = new LinkedHashMap<>();
     private final List<String> requests = new ArrayList<>();
+    private final List<String> accessTokens = new ArrayList<>();
     private HttpServer server;
     private Map<String, String> environment;
 
@@ -42,6 +43,8 @@ class CoordLedgerTest {
             String path = exchange.getRequestURI().getPath();
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             requests.add(path + " " + body);
+            accessTokens.add(exchange.getRequestHeaders().getFirst("CF-Access-Client-Id") + " "
+                    + exchange.getRequestHeaders().getFirst("CF-Access-Client-Secret"));
             Map<String, Object> reply = new LinkedHashMap<>();
             if ("/oauth2/token".equals(path)) {
                 reply.put("access_token", "t0ken");
@@ -174,6 +177,46 @@ class CoordLedgerTest {
     void aBadHeaderLineStopsBeforeAnythingIsSent(@TempDir Path root) throws Exception {
         Map<String, String> bad = new LinkedHashMap<>(environment);
         bad.put(LedgerInstance.HEADERS_ENV, "X-Token: ok\nhunter2");
+        environment = bad;
+
+        Result result = export(root);
+
+        assertEquals(2, result.exit());
+        assertFalse(result.stderr().contains("hunter2"), result.stderr());
+        assertTrue(requests.isEmpty());
+    }
+
+    @Test
+    void theAccessServiceTokenGoesWithSignInAndCalls(@TempDir Path root) throws Exception {
+        Map<String, String> withToken = new LinkedHashMap<>(environment);
+        withToken.put(LedgerInstance.ACCESS_ID_ENV, "access-id");
+        withToken.put(LedgerInstance.ACCESS_SECRET_ENV, "access-secret\n");
+        environment = withToken;
+
+        Result result = export(root);
+
+        assertEquals(0, result.exit(), result.stderr());
+        assertTrue(accessTokens.size() > 1, accessTokens.toString());
+        assertTrue(accessTokens.stream().allMatch("access-id access-secret"::equals), accessTokens.toString());
+    }
+
+    @Test
+    void halfAnAccessServiceTokenIsNotSent(@TempDir Path root) throws Exception {
+        Map<String, String> half = new LinkedHashMap<>(environment);
+        half.put(LedgerInstance.ACCESS_SECRET_ENV, "access-secret");
+        environment = half;
+
+        Result result = export(root);
+
+        assertEquals(0, result.exit(), result.stderr());
+        assertTrue(accessTokens.stream().allMatch("null null"::equals), accessTokens.toString());
+    }
+
+    @Test
+    void anUnsendableAccessTokenStopsBeforeAnythingIsSent(@TempDir Path root) throws Exception {
+        Map<String, String> bad = new LinkedHashMap<>(environment);
+        bad.put(LedgerInstance.ACCESS_ID_ENV, "access-id");
+        bad.put(LedgerInstance.ACCESS_SECRET_ENV, "hunter2\nmore");
         environment = bad;
 
         Result result = export(root);
