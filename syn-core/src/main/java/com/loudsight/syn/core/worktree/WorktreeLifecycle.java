@@ -14,7 +14,8 @@ import org.jspecify.annotations.Nullable;
  * The sweep rule. A tree is ACTIVE, and never touched, while a live session has its working directory in it, while its
  * registry row says {@code running} (or it has none) and it shows activity ({@link WorktreeActivity}) within
  * {@link WorktreeSettings#idle()}, or while its row records a finished state ({@code done-unlanded}, {@code landed},
- * {@code abandoned}) and work happened after that was recorded. An idle tree that is landed and clean is removed; any
+ * {@code abandoned}) and work happened after that was recorded. An unlanded tree recorded {@code done-unlanded} is
+ * still waiting to be landed, so it also stays active within the idle time. An idle tree that is landed and clean is removed; any
  * other idle tree (unlanded commits or uncommitted changes) is archived first ({@link WorktreeArchive}) and removed only
  * once the archive is written and verified. A sandbox whose checkout is gone holds no git work and is removed when idle.
  * Only this repository's own sandboxes ({@link Worktrees#notOwnedReason}) are to be classified.
@@ -65,6 +66,10 @@ public final class WorktreeLifecycle {
         changes.addAll(libraryChanges);
         WorktreeActivity.Activity activity = WorktreeActivity.of(sandbox, tree, changes, transcripts, libraries.stream().map(LibraryTree::tree).toList());
         String active = activeReason(entry, activity, settings.idle(), now);
+        if (active == null && !landed && entry != null && "done-unlanded".equals(entry.state())) {
+            // Finished, but its work waits to be landed: only the idle rule may archive and remove it.
+            active = activeReason(null, activity, settings.idle(), now);
+        }
         Action action = action(active, landed, changes.isEmpty());
         return new Verdict(name, sandbox, state(entry, active, landed), entry != null, landed, changes.size(), head, activity.last(), action,
                 active == null ? "" : "active: " + active);

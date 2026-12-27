@@ -5,6 +5,16 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## Unreleased
 
+- **`worktree-sweep` keeps a fresh unlanded tree recorded `done-unlanded`** until it has been idle for
+  `worktree.sweep.idle-hours`, instead of archiving and removing it at once. No action needed.
+- **`coord-close-row --evidence` saves each removed Open item** to `archive/coordinator-done.md` beside the plan, as
+  `coord-close-item` does (session: `CLAUDE_CODE_SESSION_ID`; without it the close says nothing was saved). No action
+  needed.
+- **`coord-next` releases reached time gates and applies the engine work limit** (`coord.engine.percent`,
+  `coord.engine.window-days`, `coord.engine.cap`; unset holds and prints nothing). A repository that overrode `coord-next` for this
+  drops its `override.coord-next` line and its copy.
+- **One list of plan row statuses** (`RowStatus`): `verifying` is now allowed by `coord-check-plan`, needs the same tags as
+  any live row, and counts as in flight (lane caps, module conflicts, backlog moves). No action needed.
 - **`worktree-land` refuses while the main tree is being built or verified**: a live Maven process whose `-f` pom (else
   working directory) or any module of it resolves inside the main checkout or a sibling library clone, or a plan row with
   status `verifying`. A build of a tree under `worktree.root` does not count. No action needed.
@@ -14,7 +24,8 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 - **`coord-record-ledger` and `coord-export-ledger`** (new): write tasks, claims, events, evidence, decisions and
   handovers to a running instance's work ledger, and export it as markdown (`coord.ledger.export`, default
   `kb/ledger`) so git keeps a copy. They need `SYN_REMOTE_URL` and `AGENT_CLIENT_SECRET`, and send any headers in
-  `SYN_REMOTE_HEADERS` (one `Name: value` a line). `coord-record-ledger describe` writes a task's class, tags,
+  `SYN_REMOTE_HEADERS` (one `Name: value` a line), plus the access-proxy service token when both
+  `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` are set. `coord-record-ledger describe` writes a task's class, tags,
   dependencies and status, which the export keeps in a `detail` section. No action needed.
 - **`base-container/`** (a container image build context) is no longer part of this repository: a repository that built
   an image from it keeps its own copy.

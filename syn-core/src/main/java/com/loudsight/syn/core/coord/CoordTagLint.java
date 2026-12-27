@@ -20,8 +20,7 @@ import java.util.stream.Collectors;
  */
 final class CoordTagLint {
 
-    private static final Set<String> IN_FLIGHT = Set.of("running", "done-unlanded", "broken");
-    private static final Set<String> NOT_STARTED = Set.of("ready", "blocked");
+    private static final Set<String> NOT_STARTED = Set.of(RowStatus.READY.word(), RowStatus.BLOCKED.word());
     private static final Pattern HEX_SHA = Pattern.compile("\\b(?=[0-9a-f]*\\d)[0-9a-f]{7,40}\\b");
     private static final Pattern OWNER_DATED = Pattern.compile("\\bowner \\d{4}-\\d{2}-\\d{2}\\b");
     private static final Pattern BACKTICKED = Pattern.compile("`([^`]+)`");
@@ -59,7 +58,7 @@ final class CoordTagLint {
     /** Whether {@code why} cites a checkable reference for a new entry {@code id} of {@code plan} (the why-missing rule). */
     static boolean whyCheckable(CoordPlan plan, CoordPlan.Table table, String id, String why) {
         Set<String> ids = table.rows().stream().map(row -> EntryRow.of(table, row).id()).collect(Collectors.toSet());
-        return new Evidence(ids, plan.openItems()).has(new EntryRow(0, id, "ready", "", "", why, "", ""));
+        return new Evidence(ids, plan.openItems()).has(new EntryRow(0, id, RowStatus.READY.word(), "", "", why, "", ""));
     }
 
     private static void serves(EntryRow row, ObjectiveRegistry registry, List<Finding> findings) {
@@ -149,7 +148,7 @@ final class CoordTagLint {
 
     private static void expediteCap(List<EntryRow> rows, int cap, List<Finding> findings) {
         List<EntryRow> inFlight = rows.stream()
-                .filter(row -> IN_FLIGHT.contains(row.status()))
+                .filter(row -> RowStatus.inFlight(row.status()))
                 .filter(row -> EntryClass.parse(row.entryClass()).map(c -> c.kind() == EntryClass.Kind.EXPEDITE).orElse(false))
                 .toList();
         if (inFlight.size() > cap) {

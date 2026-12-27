@@ -218,7 +218,7 @@ public final class EntryAdd {
         values.put("title", EntryMigrate.titleText(request.goal()));
         values.put("entry", EntryFiles.cell(request.id()));
         values.put("tree", request.tree());
-        values.put("status", "ready");
+        values.put("status", RowStatus.READY.word());
         values.put("sha", "-");
         values.put("verify", request.verify());
         values.put("next action", request.nextAction());

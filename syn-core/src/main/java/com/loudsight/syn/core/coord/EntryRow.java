@@ -1,6 +1,7 @@
 package com.loudsight.syn.core.coord;
 
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * A typed, tolerant view of one plan entry (a row of the plan table). Columns are found by header name; a row shorter than the header
@@ -11,8 +12,8 @@ public record EntryRow(int line, String id, String status, String serves, String
         String blockedBy) {
 
     /** Statuses whose rows still need work and so must be tagged; landed and dropped rows never are. */
-    public static final Set<String> LIVE = Set.of(
-            "ready", "running", "blocked", "needs-split", "done-unlanded", "broken");
+    public static final Set<String> LIVE = RowStatus.words().stream()
+            .filter(word -> !RowStatus.finished(word)).collect(Collectors.toUnmodifiableSet());
 
     /** Reads {@code row} of {@code table}. */
     public static EntryRow of(CoordPlan.Table table, CoordPlan.Row row) {

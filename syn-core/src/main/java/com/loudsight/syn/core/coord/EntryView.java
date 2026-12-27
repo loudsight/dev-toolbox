@@ -236,7 +236,7 @@ public record EntryView(Cells cells, ClassView entryClass, ServesView serves, St
                 .filter(row -> id.equals(row.cell(table, "id").orElse("")))
                 .findFirst()
                 .map(row -> new Dependency(id, CoordPlanLint.statusWord(row.cell(table, "status").orElse("")), true))
-                .orElseGet(() -> ledgerLanded.contains(id) ? new Dependency(id, "landed", true)
+                .orElseGet(() -> ledgerLanded.contains(id) ? new Dependency(id, RowStatus.LANDED.word(), true)
                         : new Dependency(id, null, false));
     }
 

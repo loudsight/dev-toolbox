@@ -75,14 +75,14 @@ public final class EntryFiles {
             if (file != null) {
                 referenced.add(file);
             }
-            if ("landed".equals(status) || "dropped".equals(status)) {
+            if (RowStatus.finished(status)) {
                 continue;
             }
             String text = file == null ? null : read(file);
             if (text == null) {
                 findings.add(new CoordPlanLint.Finding(row.line(), "entry-missing", id + " "
                         + row.cell(table, "entry").orElse("").strip()));
-            } else if ("ready".equals(status)) {
+            } else if (RowStatus.READY.is(status)) {
                 sections(row.line(), id, text, findings);
                 ReasonField.lint(settings, row.line(), id, nextAction(text), findings);
             }

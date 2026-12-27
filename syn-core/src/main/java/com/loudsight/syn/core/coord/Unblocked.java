@@ -11,8 +11,7 @@ import java.util.Set;
  */
 public final class Unblocked {
 
-    private static final Set<String> WAITING = Set.of("ready", "blocked");
-    private static final String LANDED = "landed";
+    private static final Set<String> WAITING = Set.of(RowStatus.READY.word(), RowStatus.BLOCKED.word());
 
     private Unblocked() {
     }
@@ -41,6 +40,6 @@ public final class Unblocked {
     private static boolean unblockedBy(EntryView.BlockedBy blockedBy, String id) {
         List<EntryView.Dependency> rows = blockedBy.rows();
         return rows.stream().anyMatch(row -> row.id().equals(id))
-                && rows.stream().allMatch(row -> LANDED.equals(row.status()));
+                && rows.stream().allMatch(row -> RowStatus.LANDED.word().equals(row.status()));
     }
 }
