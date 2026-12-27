@@ -148,6 +148,28 @@ class CoordCheckPlanTest {
     }
 
     @Test
+    void aHandoverWithoutThePlansPriorityObjectiveIsReported(@TempDir Path root) throws Exception {
+        String sha = commitRepo(root);
+        Path plan = Fixtures.write(root.resolve("plan.md"),
+                "**PRIORITY OBJECTIVE (fixture):** finish the widget.\n\n" + fixture("clean.md", root, sha));
+
+        assertEquals(0, Fixtures.run(new CoordCheckPlan(), root, plan.toString()).exit(), "no handover file");
+
+        Path handover = Fixtures.write(root.resolve("coordinator-handover.md"),
+                "**Handover 2026-11-20** (fixture)\n\nState.\n\n**Priority objective:** too far down.\n");
+        Result omitted = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
+
+        assertEquals(1, omitted.exit());
+        assertEquals(1, lines(omitted).size(), omitted.stdout());
+        assertTrue(omitted.stdout().startsWith("line 1: priority-not-handed-over: "), omitted.stdout());
+
+        Fixtures.write(handover, "**Handover 2026-11-20** (fixture)\n\n**Priority objective:** finish the widget.\n");
+        Result carried = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
+
+        assertEquals(0, carried.exit(), carried.stdout() + carried.stderr());
+    }
+
+    @Test
     void conflictMarkersAreReported(@TempDir Path root) throws Exception {
         Result result = check(root, "conflict.md");
 

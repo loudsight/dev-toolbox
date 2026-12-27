@@ -93,6 +93,18 @@ class CoordNextTest {
     }
 
     @Test
+    void thePriorityObjectiveParagraphIsPrintedFirst(@TempDir Path root) throws Exception {
+        Path plan = setUp(root, "coord.dispatch.max=4\n", ready("T-A", "-", "ops", "mod-a"));
+        Files.writeString(plan, Files.readString(plan).replace("## Tasks",
+                "**PRIORITY OBJECTIVE (fixture):**\nfinish the widget first.\n\n## Tasks"));
+
+        Result result = next(root, plan);
+
+        assertEquals(List.of("**PRIORITY OBJECTIVE (fixture):**", "finish the widget first."),
+                lines(result).subList(0, 2), result.stdout() + result.stderr());
+    }
+
+    @Test
     void missingDispatchMaxWithReadyRowsExitsFourNamingTheKey(@TempDir Path root) throws Exception {
         Path plan = setUp(root, "", ready("T-L", "obj-revenue", "enabler", "webapps/a"));
 

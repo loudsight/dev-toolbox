@@ -6,6 +6,7 @@ import com.loudsight.syn.core.coord.CoordPlanLint;
 import com.loudsight.syn.core.coord.CoordSettings;
 import com.loudsight.syn.core.coord.GitPlanEnvironment;
 import com.loudsight.syn.core.coord.LedgerFile;
+import com.loudsight.syn.core.coord.PriorityObjective;
 import com.loudsight.syn.core.coord.TagEnvironment;
 import com.loudsight.syn.spi.Context;
 import com.loudsight.syn.spi.ExitCodes;
@@ -17,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -33,7 +35,8 @@ import picocli.CommandLine.Parameters;
  * ({@link CoordPlanLint#WARNINGS}) go to stderr as {@code warning: line N: code: detail} and do not fail the check.
  * Task tags ({@code serves}, {@code class}, {@code why}) are checked against the objective ids declared in the
  * {@code coord.objectives} and {@code coord.roadmap} documents; a malformed {@code coord.*} setting exits 2. A plan over {@code coord.plan.max-bytes} (default 40000) is a defect
- * ({@code plan-too-large}). A ready row that says {@code reviewer: none} must give the one-line reason in its next
+ * ({@code plan-too-large}), as is a handover beside the plan that omits the plan's priority objective
+ * ({@link PriorityObjective}). A ready row that says {@code reviewer: none} must give the one-line reason in its next
  * action. Read-only; the parser it uses ({@link CoordPlan}) is the one {@code coord-close-row} edits through.
  *
  */
@@ -94,8 +97,10 @@ public final class CoordCheckPlan implements SynCommand {
         LocalDate day = today == null ? LocalDate.now(Clock.systemUTC()) : today;
         TagEnvironment environment = new TagEnvironment(git, day, TagEnvironment.readRegistry(root, settings), settings,
                 LedgerFile.landedIds(root, settings));
-        List<CoordPlanLint.Finding> findings = CoordPlanLint.lint(CoordPlan.parse(content), environment,
-                file.toAbsolutePath().getParent());
+        CoordPlan parsed = CoordPlan.parse(content);
+        Path directory = file.toAbsolutePath().getParent();
+        List<CoordPlanLint.Finding> findings = new ArrayList<>(CoordPlanLint.lint(parsed, environment, directory));
+        findings.addAll(PriorityObjective.lint(parsed, directory));
         return report(context, findings, reportTooLarge(context, content, settings));
     }
 
