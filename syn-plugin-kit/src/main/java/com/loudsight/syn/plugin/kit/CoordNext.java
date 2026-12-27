@@ -14,6 +14,7 @@ import com.loudsight.syn.core.coord.Gate;
 import com.loudsight.syn.core.coord.LandedLedger;
 import com.loudsight.syn.core.coord.LedgerFile;
 import com.loudsight.syn.core.coord.ObjectiveRegistry;
+import com.loudsight.syn.core.coord.PriorityObjective;
 import com.loudsight.syn.core.coord.TagEnvironment;
 import com.loudsight.syn.spi.Context;
 import com.loudsight.syn.spi.ExitCodes;
@@ -36,8 +37,8 @@ import picocli.CommandLine.Option;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The dispatch order for this coordinator round ({@link DispatchOrder}): ranked ready rows with a one-line reason
- * each, then the rows that wait (and why), the rows blocked on the owner, the rows that cannot be ranked, and the
+ * The dispatch order for this coordinator round ({@link DispatchOrder}): first the plan's {@link PriorityObjective}
+ * when it states one, then ranked ready rows with a one-line reason each, then the rows that wait (and why), the rows blocked on the owner, the rows that cannot be ranked, and the
  * progress floor measured from the landed ledger ({@link FloorStatus}; below it, outcome-serving entries go first).
  * Reached time gates are released ({@link Gate}), the engine work limit is applied ({@link EngineGate}) and the engine
  * share follows the floor ({@link EngineLimit}; an unset limit holds nothing).
@@ -113,6 +114,10 @@ public final class CoordNext implements SynCommand {
             text.add(engineLine);
         }
         addBacklog(file, parsed, settings, day, landed, json, text);
+        PriorityObjective.of(parsed).ifPresent(priority -> {
+            json.put("priority", priority);
+            text.add(0, priority);
+        });
         context.out().emit(json, String.join("\n", text));
         if (!result.refused()) {
             return ExitCodes.OK;
