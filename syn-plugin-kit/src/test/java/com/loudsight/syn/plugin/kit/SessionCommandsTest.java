@@ -328,4 +328,36 @@ class SessionCommandsTest {
         String named = runList(list(), root, projects, root.resolve("registry")).stdout();
         assertTrue(named.contains("Next: syn session-inspect-transcript <id>, then the session-close skill. The ending"), named);
     }
+
+    @Test
+    void fromAWorkTreeBothCommandsFindTheSessionsOfTheWholeRepository(@TempDir Path temp) throws Exception {
+        assumeTrue(Cmd.of("git", "--version").discardErr().capture().ok(), "git is needed");
+        Path root = temp.toRealPath();
+        Path repo = root.resolve("app");
+        Path tree = root.resolve("wt/t1/app");
+        Files.createDirectories(repo);
+        Fixtures.gitInit(repo);
+        Cmd.of("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start").dir(repo).discardErr().capture().orThrow();
+        Cmd.of("git", "worktree", "add", "-q", "--detach", tree.toString()).dir(repo).discardErr().capture().orThrow();
+        Path home = root.resolve("home");
+        transcript(projectFolder(home, repo), INTERRUPTED_USER, user("2026-09-20T10:00:00Z", "in the main checkout"));
+        transcript(projectFolder(home, tree), QUESTION, user("2026-09-20T10:00:00Z", "in the work tree"));
+
+        String realHome = System.getProperty("user.home");
+        System.setProperty("user.home", home.toString());
+        try {
+            Result listed = Fixtures.run(list(), tree, "--sessions-dir", root.resolve("registry").toString());
+            Result inspected = Fixtures.run(new SessionInspectTranscript(), tree, "a3000000");
+
+            assertTrue(listed.stdout().startsWith("2 open of 2 sessions"), listed.stdout());
+            assertEquals(ExitCodes.OK, inspected.exit(), inspected.stderr());
+        } finally {
+            System.setProperty("user.home", realHome);
+        }
+    }
+
+    /** The folder Claude Code would use under {@code home} for a session started in {@code startedIn}. */
+    private static Path projectFolder(Path home, Path startedIn) {
+        return home.resolve(".claude/projects").resolve(startedIn.toString().replaceAll("[^A-Za-z0-9]", "-"));
+    }
 }

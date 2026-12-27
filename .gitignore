@@ -33,3 +33,6 @@ build/
 
 # Written by flatten-maven-plugin under the central-release profile
 .flattened-pom.xml
+
+# Local syn state (the command usage log): untracked, it fails the release pre-flight's clean-tree check
+.syn/

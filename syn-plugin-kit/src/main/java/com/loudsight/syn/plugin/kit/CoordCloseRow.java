@@ -1,7 +1,6 @@
 package com.loudsight.syn.plugin.kit;
 
 import com.loudsight.syn.core.SynConfig;
-import com.loudsight.syn.core.coord.Backlog;
 import com.loudsight.syn.core.coord.CoordPlan;
 import com.loudsight.syn.core.coord.CoordRowClose;
 import com.loudsight.syn.core.coord.CoordSettings;
@@ -58,12 +57,13 @@ import picocli.CommandLine.Parameters;
  * pass {@code --force}. The sha is resolved from the tree's HEAD by subject and patch-id when not given. It reports
  * whether that sha is on {@code origin/<branch>} (local refs, no fetch), removes Open items naming the row only for those
  * given {@code --evidence} (each saved with its evidence to the
- * session's done archive, {@link DoneArchive}), removes the row's tree only when it is landed, clean, idle and old enough, deletes uncited
- * deploy logs older than 14 days and test-session cookie jars, appends the landed entry to the landed ledger
+ * session's done archive, {@link DoneArchive}), removes the row's tree only when it is landed, clean, idle and old enough, appends the landed entry to the landed ledger
  * ({@code coord.ledger}; compare-and-swap, never twice for the same entry and sha; {@code --reopen} with
  * {@code --status dropped} appends a {@code reopened} marker instead, and for a row an earlier close deleted does only
  * that), lists the entries the landing unblocks, and with {@code --commit-kb} commits the plan path (and the ledger,
- * when it is in the same kb clone, and a deleted entry file) alone in kb. Dry run unless {@code --apply}. It never
+ * when it is in the same kb clone, and a deleted entry file) alone in kb. Dry run unless {@code --apply}. The only
+ * files it deletes are a pointer row's entry file and, through the tree removal, the row's tree: caches under
+ * {@code .syn-cache} belong to no row. It never
  * pushes, never removes a dropped row's tree and never rewrites the Handover.
  *
  * <p>Runs on syn-core: Context#repoRoot for paths, Context#out for output; git through {@link GitRunner}.
@@ -76,7 +76,6 @@ public final class CoordCloseRow implements SynCommand {
 
     private static final Pattern HEX = Pattern.compile("[0-9a-f]{7,40}");
     private static final Pattern EXTERNAL_REPO = Pattern.compile("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+");
-    private static final long LOG_AGE_DAYS = 14;
     private static final int SHORT = 8;
 
     @Parameters(index = "0", paramLabel = "ROW-ID", description = "The task-table id, e.g. T-FOO")
@@ -268,7 +267,6 @@ public final class CoordCloseRow implements SynCommand {
 
     private Report closeRow(Context context, Path main, Opened opened) {
         Path file = opened.planFile().path();
-        String content = opened.planFile().content();
         CoordPlan parsed = opened.parsed();
         PlanFile.Kb kb = opened.kb();
         LedgerFile ledgerFile = opened.ledgerFile();
@@ -289,10 +287,7 @@ public final class CoordCloseRow implements SynCommand {
         refuseDirtyEntry(kb, entryFile);
         Archived archived = archived(kb, file, outcome);
         String trees = trees(context, main, treeDir, landing.full() != null, mutate);
-        List<Path> files = new ArrayList<>(transientFiles(main, content + "\n" + Backlog.textBeside(file)));
-        if (entryFile != null) {
-            files.add(entryFile);
-        }
+        List<Path> files = entryFile == null ? List.of() : List.of(entryFile);
         if (mutate) {
             append(ledgerFile, change);
             write(opened.planFile(), outcome);
@@ -655,43 +650,6 @@ public final class CoordCloseRow implements SynCommand {
             reasons.add("NOT-OWNED");
         }
         return reasons;
-    }
-
-    /**
-     * Deploy logs older than 14 days that neither the plan nor its backlog cites ({@code planContent} is both), and
-     * test-session cookie jars; nothing else.
-     */
-    private static List<Path> transientFiles(Path main, String planContent) {
-        long cutoff = System.currentTimeMillis() - LOG_AGE_DAYS * 24 * 60 * 60 * 1000;
-        List<Path> found = new ArrayList<>();
-        for (Path log : list(main.resolve(".syn-cache/deploy-logs"), ".log")) {
-            String name = String.valueOf(log.getFileName());
-            String stem = name.substring(0, name.length() - ".log".length());
-            if (modified(log) < cutoff && !planContent.contains(stem)) {
-                found.add(log);
-            }
-        }
-        found.addAll(list(main.resolve(".syn-cache/test-sessions"), ".cookies"));
-        return found;
-    }
-
-    private static List<Path> list(Path dir, String suffix) {
-        if (!Files.isDirectory(dir)) {
-            return List.of();
-        }
-        try (var children = Files.list(dir)) {
-            return children.filter(Files::isRegularFile).filter(file -> file.toString().endsWith(suffix)).sorted().toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
-    private static long modified(Path file) {
-        try {
-            return Files.getLastModifiedTime(file).toMillis();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 
     private static void delete(Path file) {

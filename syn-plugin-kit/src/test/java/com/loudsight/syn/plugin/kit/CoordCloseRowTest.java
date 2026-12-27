@@ -668,31 +668,23 @@ class CoordCloseRowTest {
     }
 
     @Test
-    void onlyOldUncitedDeployLogsAndCookieJarsAreDeleted() throws Exception {
+    void closingARowLeavesEveryCacheFileAlone() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan(PLAN.replace("@TREE@", "-").replace("@SHA@", sha.substring(0, 8))
-                .replace("Unrelated item", "Unrelated item, logs deploy-cited.log"));
+        writePlan(PLAN.replace("@TREE@", "-").replace("@SHA@", sha.substring(0, 8)));
         FileTime old = FileTime.from(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).minusDays(20).toInstant());
-        Path uncited = Fixtures.write(main.resolve(".syn-cache/deploy-logs/deploy-old.log"), "x");
-        Path cited = Fixtures.write(main.resolve(".syn-cache/deploy-logs/deploy-cited.log"), "x");
-        Path fresh = Fixtures.write(main.resolve(".syn-cache/deploy-logs/deploy-new.log"), "x");
-        Path elsewhere = Fixtures.write(main.resolve(".syn-cache/other/deploy-old.log"), "x");
+        Path oldLog = Fixtures.write(main.resolve(".syn-cache/deploy-logs/deploy-old.log"), "x");
         Path cookies = Fixtures.write(main.resolve(".syn-cache/test-sessions/s1.cookies"), "x");
-        for (Path file : List.of(uncited, cited, elsewhere)) {
-            Files.setLastModifiedTime(file, old);
-        }
+        Files.setLastModifiedTime(oldLog, old);
 
         Result dry = close("T-A", "--sha", sha);
-        assertTrue(dry.stdout().contains("files: would delete 2"), dry.stdout());
-        assertTrue(Files.exists(uncited) && Files.exists(cookies));
+        assertTrue(dry.stdout().contains("files: would delete 0"), dry.stdout());
 
         Result applied = close("T-A", "--sha", sha, "--apply");
 
         assertEquals(0, applied.exit(), applied.stderr());
-        assertTrue(applied.stdout().contains("files: deleted 2"), applied.stdout());
-        assertFalse(Files.exists(uncited));
-        assertFalse(Files.exists(cookies));
-        assertTrue(Files.exists(cited) && Files.exists(fresh) && Files.exists(elsewhere));
+        assertTrue(applied.stdout().contains("files: deleted 0"), applied.stdout());
+        assertTrue(Files.exists(oldLog), applied.stdout());
+        assertTrue(Files.exists(cookies), applied.stdout());
     }
 
     @Test

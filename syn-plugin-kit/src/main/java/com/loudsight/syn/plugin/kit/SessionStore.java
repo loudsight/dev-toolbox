@@ -1,6 +1,8 @@
 package com.loudsight.syn.plugin.kit;
 
 import com.loudsight.scriptkit.Cmd;
+import com.loudsight.syn.core.session.ProjectFolders;
+import com.loudsight.syn.spi.Context;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,10 +41,9 @@ final class SessionStore {
     private SessionStore() {
     }
 
-    /** {@code ~/.claude/projects/<repo root with every non-alphanumeric character as '-'>}. */
-    static Path defaultProjectsDir(Path repoRoot) {
-        String encoded = repoRoot.toAbsolutePath().toString().replaceAll("[^A-Za-z0-9]", "-");
-        return Path.of(System.getProperty("user.home"), ".claude", "projects", encoded);
+    /** The transcript directories to read: {@code named}, else every project folder of the repository's sessions. */
+    static List<Path> projectDirs(@Nullable Path named, Context context) {
+        return named != null ? List.of(named) : ProjectFolders.of(context);
     }
 
     /** {@code ~/.claude/sessions}: one {@code <pid>.json} per Claude Code process that is or was running. */
@@ -81,15 +82,17 @@ final class SessionStore {
      * a session was last active (a bulk touch moves it forward), but a file last written before the cutoff cannot
      * hold activity after it, so mtime is used only to skip, never to date.
      */
-    static List<Path> transcripts(Path projectsDir, @Nullable Instant cutoff) throws IOException {
-        if (!Files.isDirectory(projectsDir)) {
-            return List.of();
-        }
+    static List<Path> transcripts(List<Path> projectDirs, @Nullable Instant cutoff) throws IOException {
         List<Path> found = new ArrayList<>();
-        try (Stream<Path> files = Files.list(projectsDir)) {
-            for (Path file : (Iterable<Path>) files.filter(f -> f.toString().endsWith(".jsonl"))::iterator) {
-                if (cutoff == null || !Files.getLastModifiedTime(file).toInstant().isBefore(cutoff)) {
-                    found.add(file);
+        for (Path projectsDir : projectDirs) {
+            if (!Files.isDirectory(projectsDir)) {
+                continue;
+            }
+            try (Stream<Path> files = Files.list(projectsDir)) {
+                for (Path file : (Iterable<Path>) files.filter(f -> f.toString().endsWith(".jsonl"))::iterator) {
+                    if (cutoff == null || !Files.getLastModifiedTime(file).toInstant().isBefore(cutoff)) {
+                        found.add(file);
+                    }
                 }
             }
         }
