@@ -1,5 +1,6 @@
 package com.loudsight.syn.core.worktree;
 
+import com.loudsight.syn.core.coord.RowStatus;
 import com.loudsight.scriptkit.Cmd;
 import com.loudsight.syn.core.SynConfig;
 import com.loudsight.syn.core.coord.CoordPlan;
@@ -41,7 +42,7 @@ import org.xml.sax.SAXException;
 public final class MainTreeBusy {
 
     /** The row status that says the main tree is being verified. */
-    public static final String VERIFYING = "verifying";
+    public static final String VERIFYING = RowStatus.VERIFYING.word();
 
     private static final Set<String> MAVEN_MAINS = Set.of("org.codehaus.plexus.classworlds.launcher.Launcher",
             "org.apache.maven.wrapper.MavenWrapperMain");

@@ -14,9 +14,6 @@ import org.jspecify.annotations.Nullable;
  */
 final class DispatchIntake {
 
-    private static final Set<String> IN_FLIGHT = Set.of("running", "done-unlanded", "broken");
-    private static final String READY = "ready";
-    private static final String LANDED = "landed";
 
     /** A ready row whose tags all resolve; {@code order} is its 0-based position in the table. */
     record Candidate(String id, int order, EntryClass entryClass, List<String> serves, List<String> modules) {
@@ -41,7 +38,7 @@ final class DispatchIntake {
         }
     }
 
-    /** A row in flight (running, done-unlanded or broken); {@code kind} is null when its class does not parse. */
+    /** A row in flight ({@link RowStatus#inFlight}); {@code kind} is null when its class does not parse. */
     record InFlight(String id, String status, EntryClass.@Nullable Kind kind, List<String> modules) {
 
         InFlight {
@@ -54,7 +51,7 @@ final class DispatchIntake {
         }
 
         boolean running() {
-            return "running".equals(status);
+            return RowStatus.RUNNING.is(status);
         }
     }
 
@@ -83,16 +80,16 @@ final class DispatchIntake {
 
     private void add(CoordPlan.Table table, EntryRow row, int order, ObjectiveRegistry registry,
             Set<String> ledgerLanded) {
-        if (IN_FLIGHT.contains(row.status())) {
+        if (RowStatus.inFlight(row.status())) {
             EntryClass.Kind kind = EntryClass.parse(row.entryClass()).map(EntryClass::kind).orElse(null);
             inFlight.add(new InFlight(row.id(), row.status(), kind, ModuleConflicts.parse(row.modules())));
             return;
         }
         EntryView.BlockedBy blockedBy = EntryView.blockedBy(row.blockedBy(), table, ledgerLanded);
         String action = blockedBy.owner();
-        if (action != null && (READY.equals(row.status()) || "blocked".equals(row.status()))) {
+        if (action != null && (RowStatus.READY.is(row.status()) || RowStatus.BLOCKED.is(row.status()))) {
             owner.add(new Note(row.id(), action));
-        } else if (READY.equals(row.status())) {
+        } else if (RowStatus.READY.is(row.status())) {
             classify(row, order, blockedBy, registry);
         }
     }
@@ -115,7 +112,7 @@ final class DispatchIntake {
     /** Blocking rows whose status is not landed (unknown ids included), then an {@code until:} trigger. */
     private static Optional<String> dependency(EntryView.BlockedBy blockedBy) {
         List<String> open = blockedBy.rows().stream()
-                .filter(dependency -> !LANDED.equals(dependency.status()))
+                .filter(dependency -> !RowStatus.LANDED.word().equals(dependency.status()))
                 .map(dependency -> dependency.id() + " (" + (dependency.known() ? dependency.status() : "unknown row id") + ")")
                 .toList();
         if (!open.isEmpty()) {

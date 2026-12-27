@@ -13,6 +13,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -66,15 +67,19 @@ class DirLockTest {
         Path lock = temp.resolve("x.lock");
         createStaleLock(lock);
         AtomicReference<DirLock> winner = new AtomicReference<>();
+        CountDownLatch takenOver = new CountDownLatch(1);
         CompletableFuture<DirLock> loser = CompletableFuture.supplyAsync(() -> DirLock.acquire(lock, Duration.ofMinutes(5), dir -> {
             FileTime read = Files.getLastModifiedTime(dir);
             if (winner.get() == null) {
                 // another process takes the stale lock over after this one has read its age
                 winner.set(DirLock.acquire(dir, Duration.ofMinutes(5)));
+                takenOver.countDown();
             }
             return read;
         }));
 
+        // the loser's thread may start late on a busy machine; "still waiting" means nothing until it has raced
+        assertTrue(takenOver.await(30, TimeUnit.SECONDS), "the takeover never happened");
         try {
             assertThrows(TimeoutException.class, () -> loser.get(1, TimeUnit.SECONDS), "two holders at once");
         } finally {

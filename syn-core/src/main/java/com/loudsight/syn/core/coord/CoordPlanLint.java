@@ -27,11 +27,8 @@ import org.jspecify.annotations.Nullable;
 public final class CoordPlanLint {
 
     /** The task-table statuses the skill allows; the first word of the status cell must be one of these. */
-    public static final Set<String> STATUSES = Set.of(
-            "ready", "running", "done-unlanded", "landed", "broken", "blocked", "needs-split", "dropped");
+    public static final Set<String> STATUSES = RowStatus.words();
 
-    /** The statuses of a closed row; such a row no longer belongs in the table ({@code finished-row}). */
-    private static final Set<String> FINISHED = Set.of("landed", "dropped");
     private static final List<String> REQUIRED_COLUMNS = List.of("id", "tree", "status", "sha");
     /**
      * A pointer table (header has an {@code entry} column, rows point at {@code entries/<ID>.md}) has no tree column;
@@ -216,18 +213,19 @@ public final class CoordPlanLint {
             danglingDependencies(table, row, id, environment, findings);
             String status = row.cell(table, "status").map(CoordPlanLint::statusWord).orElse("");
             if (table.column("status") >= 0 && !STATUSES.contains(status)) {
-                findings.add(new Finding(row.line(), "bad-status", id + " '" + status + "'"));
+                findings.add(new Finding(row.line(), "bad-status",
+                        id + " '" + status + "'; allowed: " + RowStatus.allowed()));
             }
-            if (FINISHED.contains(status)) {
+            if (RowStatus.finished(status)) {
                 finishedRow(row, id, status, findings);
             }
-            if ("landed".equals(status)) {
+            if (RowStatus.LANDED.is(status)) {
                 landedSha(table, row, id, environment, findings);
             }
-            if ("running".equals(status)) {
+            if (RowStatus.RUNNING.is(status)) {
                 runningTree(table, row, id, environment, findings);
             }
-            if ("ready".equals(status)) {
+            if (RowStatus.READY.is(status)) {
                 reasonFieldCheck(table, row, id, environment.settings(), findings);
             }
         }
@@ -272,7 +270,7 @@ public final class CoordPlanLint {
 
     /** A closed row leaves the table in the session that closes it ({@code coord-close-row} deletes it). */
     private static void finishedRow(CoordPlan.Row row, String id, String status, List<Finding> findings) {
-        String option = "dropped".equals(status) ? " --status dropped" : "";
+        String option = RowStatus.DROPPED.is(status) ? " --status dropped" : "";
         findings.add(new Finding(row.line(), "finished-row", id + " is " + status + " and still in the table: close it with "
                 + "coord-close-row " + id + option + " --apply --commit-kb"));
     }

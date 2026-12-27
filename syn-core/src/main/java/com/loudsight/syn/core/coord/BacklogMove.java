@@ -21,8 +21,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class BacklogMove {
 
-    private static final Set<String> IN_FLIGHT = Set.of("running", "done-unlanded", "broken");
-    private static final Set<String> FINISHED = Set.of("landed", "dropped");
     private static final Pattern ROW_ID = Pattern.compile("T-[A-Z0-9][A-Z0-9-]*");
 
     /** What to move: keys (row ids, Open-item line numbers or unique text), the direction and the gate to set. */
@@ -253,10 +251,10 @@ public final class BacklogMove {
 
     private static void refuseNotWaiting(CoordPlan.Table table, CoordPlan.Row row, String edited) {
         EntryRow entry = EntryRow.of(table, row);
-        if (IN_FLIGHT.contains(entry.status())) {
+        if (RowStatus.inFlight(entry.status())) {
             throw new CoordRowClose.Refusal(entry.id() + " is " + entry.status() + "; work in flight stays in the plan");
         }
-        if (FINISHED.contains(entry.status())) {
+        if (RowStatus.finished(entry.status())) {
             throw new CoordRowClose.Refusal(entry.id() + " is " + entry.status() + "; close it with coord-close-row");
         }
         EntryView.BlockedBy blockedBy = EntryView.blockedBy(entry.blockedBy(), table);

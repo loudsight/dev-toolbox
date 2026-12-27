@@ -10,6 +10,11 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 - **`coord-close-row --evidence` saves each removed Open item** to `archive/coordinator-done.md` beside the plan, as
   `coord-close-item` does (session: `CLAUDE_CODE_SESSION_ID`; without it the close says nothing was saved). No action
   needed.
+- **`coord-next` releases reached time gates and applies the engine work limit** (`coord.engine.percent`,
+  `coord.engine.window-days`, `coord.engine.cap`; unset holds and prints nothing). A repository that overrode `coord-next` for this
+  drops its `override.coord-next` line and its copy.
+- **One list of plan row statuses** (`RowStatus`): `verifying` is now allowed by `coord-check-plan`, needs the same tags as
+  any live row, and counts as in flight (lane caps, module conflicts, backlog moves). No action needed.
 - **`worktree-land` refuses while the main tree is being built or verified**: a live Maven process whose `-f` pom (else
   working directory) or any module of it resolves inside the main checkout or a sibling library clone, or a plan row with
   status `verifying`. A build of a tree under `worktree.root` does not count. No action needed.

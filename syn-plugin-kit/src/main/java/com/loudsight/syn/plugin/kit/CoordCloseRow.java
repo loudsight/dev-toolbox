@@ -19,6 +19,7 @@ import com.loudsight.syn.core.worktree.TreeRemoval;
 import com.loudsight.syn.core.worktree.TreeSweep;
 import com.loudsight.syn.core.worktree.WorktreeSettings;
 import com.loudsight.syn.core.worktree.Worktrees;
+import com.loudsight.syn.core.coord.RowStatus;
 import com.loudsight.syn.spi.Context;
 import com.loudsight.syn.spi.ExitCodes;
 import com.loudsight.syn.spi.SynCommand;
@@ -94,7 +95,7 @@ public final class CoordCloseRow implements SynCommand {
     @Nullable Path tree;
 
     @Option(names = "--status", paramLabel = "STATUS", description = "landed (default) or dropped; a dropped row's tree is never removed")
-    String status = "landed";
+    String status = RowStatus.LANDED.word();
 
     @Option(names = "--evidence", paramLabel = "ITEM=TEXT", description = "Remove the Open item at line ITEM (or whose "
             + "text contains ITEM) on this evidence; repeatable. Items without evidence are only listed")
@@ -176,7 +177,7 @@ public final class CoordCloseRow implements SynCommand {
 
     @Override
     public int run(Context context) {
-        if (!"landed".equals(status) && !"dropped".equals(status)) {
+        if (!RowStatus.finished(status)) {
             context.out().errorln("coord-close-row: --status is landed or dropped, not " + status);
             return ExitCodes.USAGE;
         }
@@ -237,7 +238,7 @@ public final class CoordCloseRow implements SynCommand {
         if (sha == null || !HEX.matcher(sha).matches()) {
             return "--external-repo needs --sha as 7-40 lowercase hex, not " + (sha == null ? "nothing" : sha);
         }
-        if (!"landed".equals(status)) {
+        if (!RowStatus.LANDED.is(status)) {
             return "--external-repo goes with --status landed";
         }
         return null;
@@ -467,7 +468,7 @@ public final class CoordCloseRow implements SynCommand {
 
     private Landing landing(Path main, @Nullable Path treeDir, String shaCell) {
         String treeHead = treeDir == null ? null : head(treeDir);
-        if (!"landed".equals(status)) {
+        if (!RowStatus.LANDED.is(status)) {
             return new Landing(null, treeHead, List.of(), "-", null);
         }
         if (externalRepo != null) {

@@ -16,8 +16,6 @@ import java.util.Set;
  */
 public final class BacklogDue {
 
-    private static final String LANDED = "landed";
-    private static final String DROPPED = "dropped";
 
     /** One due line: the row id (empty for an Open item), its backlog line, why it is due and its text. */
     public record Item(String id, int line, String reason, String text) {
@@ -101,13 +99,13 @@ public final class BacklogDue {
         }
         List<String> gone = ids.stream().filter(id -> {
             String status = world.statuses().get(id);
-            return status == null ? !world.ledgerLanded().contains(id) : DROPPED.equals(status);
+            return status == null ? !world.ledgerLanded().contains(id) : RowStatus.DROPPED.is(status);
         }).toList();
         if (!gone.isEmpty()) {
             reasons.add(String.join(", ", gone) + " is in no table or the ledger (dropped?)");
         } else if (ids.stream().allMatch(id -> {
             String status = world.statuses().get(id);
-            return status == null || LANDED.equals(status);
+            return status == null || RowStatus.LANDED.is(status);
         })) {
             reasons.add(String.join(", ", ids) + " landed");
         }
