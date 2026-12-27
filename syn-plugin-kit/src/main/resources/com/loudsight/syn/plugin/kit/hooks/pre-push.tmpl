@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Public-repo guard, pre-push: runs `publish-check-gate`, then refuses a push whose commits carry a private string or a secret, in any commit of the
+# Public-repo guard, pre-push: runs the gate command, when one is configured, then refuses a push whose commits carry a private string or a secret, in any commit of the
 # range (messages, identities and file names included), and requires a real secret scanner. Git passes the refs on stdin,
 # which is saved to a temp file and fed to both checks. Written by `syn publish-install-hooks`; see pre-commit beside this file.
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,5 +15,5 @@ root=$(git rev-parse --show-toplevel)
 refs=$(mktemp) || { echo "public guard: cannot create a temp file; refusing the push" >&2; exit 1; }
 trap 'rm -f "$refs"' EXIT
 cat > "$refs"
-"$syn" publish-check-gate --repo "$root" --push-stdin <"$refs" || exit 1
+gate=@GATE@; [ -z "$gate" ] || "$syn" "$gate" --repo "$root" --push-stdin <"$refs" || exit 1
 "$syn" publish-check-private --push-stdin --require-scanner --repo "$root" <"$refs"

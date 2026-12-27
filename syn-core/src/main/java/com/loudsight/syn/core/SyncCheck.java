@@ -196,7 +196,7 @@ public final class SyncCheck {
                     "The host will pull " + originRef + " whatever is here.");
         }
         State here = State.parse(local.stdout());
-        // Compare the superproject commit only: the pre-push hook refuses a pointer to a submodule commit that is not pushed.
+        // Compare the superproject commit only: a pushed commit is taken to point at pushed submodule commits.
         Findings found = differences(here, new State(originHead, List.of(), expected(repoRoot, here)), ignored, originRef + " (what the host pulls)");
         List<String> lines = new ArrayList<>(block("WARNING: --sync will run " + originRef + ", which is NOT the code on this machine",
                 found.loud(), "Push first (or pull here) so the host runs what you expect."));

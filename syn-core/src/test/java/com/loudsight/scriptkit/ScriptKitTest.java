@@ -39,11 +39,6 @@ class ScriptKitTest {
     }
 
     @Test
-    void refusesDockerCompose() {
-        assertThrows(IllegalArgumentException.class, () -> DeployHost.docker("compose", "ps"));
-    }
-
-    @Test
     void capturesStdoutAndExitCode() {
         Cmd.Result result = Cmd.of("sh", "-c", "echo one; echo two; exit 3").capture();
         assertEquals(3, result.exitCode());

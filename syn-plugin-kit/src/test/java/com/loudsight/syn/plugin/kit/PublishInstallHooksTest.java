@@ -77,9 +77,9 @@ class PublishInstallHooksTest {
         assertTrue(Files.isExecutable(hook));
         assertTrue(Files.readString(hook).contains("publish-check-private --staged"), "the shipped text replaced the drifted one");
         assertTrue(Files.readString(root.resolve(".syn/hooks/public/pre-push")).contains("publish-check-private --push-stdin --require-scanner"));
-        assertTrue(Files.readString(hook).contains("publish-check-gate --repo \"$root\" --commit"), "pre-commit calls the gate");
         String pushHook = Files.readString(root.resolve(".syn/hooks/public/pre-push"));
-        assertTrue(pushHook.contains("publish-check-gate --repo \"$root\" --push-stdin <\"$refs\""), "pre-push feeds the refs to the gate");
+        assertTrue(Files.readString(hook).contains("gate=\"\";"), "no gate unless one is configured");
+        assertTrue(pushHook.contains("gate=\"\";"), "no gate unless one is configured");
         assertFalse(pushHook.contains("</dev/null"), "pre-push no longer discards the refs");
         assertTrue(second.stdout().contains("pre-commit hook is up to date"), second.stdout());
     }
@@ -111,6 +111,38 @@ class PublishInstallHooksTest {
         Cmd.Result refused = Cmd.of("/bin/sh", hook.toString()).dir(target).env("PATH", "/usr/bin:/bin").mergeErr().capture();
         assertEquals(1, refused.exitCode(), refused.stdout());
         assertTrue(refused.stdout().contains("syn not found; refusing the commit"), refused.stdout());
+    }
+
+    @Test
+    void aConfiguredGateRunsFirstAndItsFailureRefuses(@TempDir Path root) throws Exception {
+        Fixtures.write(root.resolve(".syn/config.properties"), "publish.gate=my-gate\n");
+        Path target = repo(root, "pub");
+        Fixtures.run(new PublishInstallHooks(), root, target.toString());
+        Path hook = root.resolve(".syn/hooks/public/pre-commit");
+        Path fake = Fixtures.write(root.resolve("fake-syn"), "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/args\"\n[ \"$1\" != my-gate ] || [ ! -e \"$(dirname \"$0\")/closed\" ]\n");
+        Files.setPosixFilePermissions(fake, PosixFilePermissions.fromString("rwx------"));
+
+        Cmd.Result open = Cmd.of("/bin/sh", hook.toString()).dir(target).env("SYN", fake.toString()).mergeErr().capture();
+        assertTrue(open.ok(), open.stdout());
+        assertEquals("my-gate --repo " + target.toRealPath() + " --commit\npublish-check-private --staged --repo " + target.toRealPath(),
+                Files.readString(root.resolve("args")).strip());
+
+        Files.delete(root.resolve("args"));
+        Fixtures.write(root.resolve("closed"), "");
+        Cmd.Result refused = Cmd.of("/bin/sh", hook.toString()).dir(target).env("SYN", fake.toString()).mergeErr().capture();
+        assertEquals(1, refused.exitCode(), refused.stdout());
+        assertEquals("my-gate --repo " + target.toRealPath() + " --commit", Files.readString(root.resolve("args")).strip());
+        assertTrue(Files.readString(root.resolve(".syn/hooks/public/pre-push")).contains("gate=\"my-gate\";"));
+    }
+
+    @Test
+    void aGateThatIsNotACommandNameIsRejected(@TempDir Path root) throws Exception {
+        Fixtures.write(root.resolve(".syn/config.properties"), "publish.gate=x; rm -rf y\n");
+
+        Result result = Fixtures.run(new PublishInstallHooks(), root, repo(root, "pub").toString());
+
+        assertEquals(ExitCodes.FAILURE, result.exit(), result.stdout());
+        assertFalse(Files.exists(root.resolve(".syn/hooks")), "nothing is written");
     }
 
     @Test

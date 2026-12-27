@@ -22,19 +22,15 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The docker image build for a deployment wrapper module ({@code deployments/<module>/}), which
- * internal-parent's {@code custom-build} profile runs through {@code scripts/jx image-build-module}
- * whenever the module has a {@code .docker-image} file. That file holds the module's settings; they
- * reproduce the per-module differences of the shell build scripts this replaced (2026-09-27).
+ * The docker image build for a deployment wrapper module: a module with a {@code .docker-image}
+ * file, which holds its settings. A build usually runs it from a Maven profile that the file activates.
  *
  * <p><b>Image labels.</b> They record exactly which artifact went into an image. Without them, "the
  * image exists" and "the image contains the code under test" are independent facts and nothing
- * checks the second: on 2026-08-08 PlaywrightStackIT reported 68 passed against a backend-server
- * image built three days earlier, and the run was reported as validation. PlaywrightStackIT now
- * reads these labels back and refuses to start a stack whose images do not match the working tree
- * (StackFreshness), and treats a missing label as a failure - an unlabelled image is the exact
- * unknown the labels remove. On a deploy host they answer "what is actually running?" without
- * extracting and decompiling a jar.
+ * checks the second: an integration test run can pass against a stale image and read as
+ * validation. A test stack can read these labels back, refuse images that do not match the working
+ * tree, and treat a missing label as a failure. On a deploy host they answer "what is actually
+ * running?" without extracting and decompiling a jar.
  */
 public final class DockerImageBuild {
 

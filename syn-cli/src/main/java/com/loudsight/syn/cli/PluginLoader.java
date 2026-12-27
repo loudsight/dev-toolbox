@@ -21,7 +21,7 @@ import java.util.stream.Stream;
 
 /**
  * Finds {@link SynCommand} providers: those on the head's own classpath ("builtin"), then those in
- * plugins under a plugins directory laid out like the backend-server's modules:
+ * plugins under a plugins directory, one directory per plugin:
  * {@code <dir>/<name>/current/libs/*.jar} and {@code <dir>/<name>/current/resources}. Each plugin
  * gets its own class loader, child of the head's, so two plugins may use different versions of a
  * library; the SPI and picocli come from the head.

@@ -16,6 +16,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -30,7 +31,9 @@ import picocli.CommandLine.Parameters;
  * drift. Each public repo's <em>local</em> {@code core.hooksPath} points at that directory: no hook file is added to a public
  * repo, and nothing but the {@code .public-repo} marker and the optional {@code .public-allowlist} is published. A hook finds
  * syn through {@code $SYN}, then the launcher named by {@code publish.launcher} (a repo-relative path), then {@code syn} on the
- * PATH. The setting is per clone, so a fresh clone is unguarded until this runs; CI runs the same check as the backstop.
+ * PATH. A repo with a further rule of its own names a syn command in {@code publish.gate}: the hooks run it first
+ * ({@code <command> --repo DIR} with {@code --commit} or {@code --push-stdin}) and refuse when it fails, including when it
+ * does not exist. The setting is per clone, so a fresh clone is unguarded until this runs; CI runs the same check as the backstop.
  * Idempotent.
  */
 @Command(name = "publish-install-hooks", mixinStandardHelpOptions = true,
@@ -46,6 +49,8 @@ public final class PublishInstallHooks implements SynCommand {
     private static final List<String> HOOKS = List.of("pre-commit", "pre-push");
     private static final String DEFAULT_HOOKS_DIR = ".syn/hooks/public";
     private static final String LAUNCHER_PLACEHOLDER = "@LAUNCHER@";
+    private static final String GATE_PLACEHOLDER = "@GATE@";
+    private static final Pattern COMMAND_NAME = Pattern.compile("[a-z0-9][a-z0-9-]*");
     private static final String WORKFLOW = ".github/workflows/public-guard.yml";
 
     @Parameters(arity = "0..*", paramLabel = "REPO", description = "Repos to guard (default: every submodule with a .public-repo marker)")
@@ -75,7 +80,12 @@ public final class PublishInstallHooks implements SynCommand {
         Checks checks = new Checks(context.out().stream());
         SynConfig config = SynConfig.load(context.repoRoot());
         Path hookDir = (hooks != null ? hooks : config.path("publish.hooks-dir").orElse(context.repoRoot().resolve(DEFAULT_HOOKS_DIR))).toAbsolutePath();
-        installHooks(checks, context, hookDir, config.path("publish.launcher").map(Path::toAbsolutePath));
+        String gate = config.get("publish.gate").orElse("");
+        if (!gate.isEmpty() && !COMMAND_NAME.matcher(gate).matches()) {
+            checks.bad("publish.gate must be a syn command name, not '" + gate + "'");
+            return ExitCodes.FAILURE;
+        }
+        installHooks(checks, context, hookDir, config.path("publish.launcher").map(Path::toAbsolutePath), gate);
         if (!checks.passed()) {
             return ExitCodes.FAILURE;
         }
@@ -90,11 +100,12 @@ public final class PublishInstallHooks implements SynCommand {
     }
 
     /** The hooks are managed files: always rewritten to the shipped text (with the launcher baked in), and made executable. */
-    private static void installHooks(Checks checks, Context context, Path hookDir, java.util.Optional<Path> launcher) throws IOException {
+    private static void installHooks(Checks checks, Context context, Path hookDir, java.util.Optional<Path> launcher, String gate)
+            throws IOException {
         String candidate = launcher.map(path -> "\"$here/" + hookDir.relativize(path).normalize().toString().replace('\\', '/') + "\"").orElse("\"\"");
         for (String hook : HOOKS) {
             Path file = hookDir.resolve(hook);
-            String text = template(hook).replace(LAUNCHER_PLACEHOLDER, candidate);
+            String text = template(hook).replace(LAUNCHER_PLACEHOLDER, candidate).replace(GATE_PLACEHOLDER, "\"" + gate + "\"");
             boolean current = Files.isRegularFile(file) && text.equals(Files.readString(file, StandardCharsets.UTF_8)) && Files.isExecutable(file);
             if (current) {
                 checks.ok(hook + " hook is up to date");

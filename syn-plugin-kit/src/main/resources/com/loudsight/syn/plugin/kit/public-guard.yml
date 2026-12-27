@@ -1,7 +1,7 @@
 name: public-guard
 
 # The server-side backstop for the pre-commit and pre-push hooks of `syn publish-check-private`, which `git push --no-verify`
-# skips. Installed by `syn publish-install-hooks --ci`; the canonical copy is a resource of syn-plugin-repo, so edit it there.
+# skips. Installed by `syn publish-install-hooks --ci`; the canonical copy is a resource of syn-plugin-kit, so edit it there.
 #
 # Two limits, stated so nobody over-trusts it:
 #  1. It runs AFTER a push. A direct push of a leak is public before this fails; the job tells you within a minute, and the
