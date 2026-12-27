@@ -244,6 +244,24 @@ class CoordCloseRowTest {
     }
 
     @Test
+    void anOpenItemRemovedOnEvidenceIsSavedToTheDoneArchiveAndCommitted() throws Exception {
+        String sha = commit("work.txt", "w\n", "T-A: work");
+        writePlan("-", sha);
+        CoordCloseRow command = new CoordCloseRow();
+        command.writes.environmentSession = () -> "sess-1";
+
+        Result result = close(command, "T-A", "--sha", sha, "--evidence", "follow-up=12 tests pass", "--evidence", "7=on origin",
+                "--today", "2026-11-20", "--apply", "--commit-kb");
+
+        assertEquals(0, result.exit(), result.stdout() + result.stderr());
+        String archive = Files.readString(planFile.resolveSibling("archive/coordinator-done.md"));
+        assertTrue(archive.startsWith("# Coordinator done, session sess-1\n"), archive);
+        assertTrue(archive.contains("T-A follow-up") && archive.contains("| evidence: 12 tests pass (closed 2026-11-20)"), archive);
+        assertTrue(archive.contains("| evidence: on origin (closed 2026-11-20)") && !archive.contains("- [ ]"), archive);
+        assertTrue(git(kb, "show", "--name-only", "--format=", "HEAD").contains("archive/coordinator-done.md"), result.stdout());
+    }
+
+    @Test
     void evidenceForNoCandidateItemIsRefused() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
         writePlan("-", sha);

@@ -5,6 +5,11 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## Unreleased
 
+- **`worktree-sweep` keeps a fresh unlanded tree recorded `done-unlanded`** until it has been idle for
+  `worktree.sweep.idle-hours`, instead of archiving and removing it at once. No action needed.
+- **`coord-close-row --evidence` saves each removed Open item** to `archive/coordinator-done.md` beside the plan, as
+  `coord-close-item` does (session: `CLAUDE_CODE_SESSION_ID`; without it the close says nothing was saved). No action
+  needed.
 - **`worktree-land` refuses while the main tree is being built or verified**: a live Maven process whose `-f` pom (else
   working directory) or any module of it resolves inside the main checkout or a sibling library clone, or a plan row with
   status `verifying`. A build of a tree under `worktree.root` does not count. No action needed.

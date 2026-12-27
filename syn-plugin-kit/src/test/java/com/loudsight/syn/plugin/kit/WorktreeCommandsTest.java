@@ -335,6 +335,10 @@ class WorktreeCommandsTest {
         Files.writeString(root.resolve("theirs/.syn-session"), "name=theirs\nid=x\nrepo=" + temp.resolve("code/gadget") + "\n");
 
         Result registered = Fixtures.run(new WorktreeSweep(), main, "--register", "agent-abc", "--row", "T-1", "--state", "done-unlanded");
+        Result fresh = Fixtures.run(new WorktreeSweep(), main, "--apply");
+
+        assertTrue(Files.exists(tree), "a fresh tree waiting to be landed is kept: " + fresh.stdout());
+        assertEquals(0, Fixtures.run(new WorktreeSweep(), main, "--register", "agent-abc", "--state", "abandoned").exit());
         Result listed = Fixtures.run(new WorktreeSweep(), main, "--apply");
 
         assertEquals(0, registered.exit(), registered.stderr());

@@ -5,6 +5,7 @@ import com.loudsight.syn.core.coord.Backlog;
 import com.loudsight.syn.core.coord.CoordPlan;
 import com.loudsight.syn.core.coord.CoordRowClose;
 import com.loudsight.syn.core.coord.CoordSettings;
+import com.loudsight.syn.core.coord.DoneArchive;
 import com.loudsight.syn.core.coord.EntryFiles;
 import com.loudsight.syn.core.coord.EntryRow;
 import com.loudsight.syn.core.coord.GitPlanEnvironment;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -54,7 +56,8 @@ import picocli.CommandLine.Parameters;
  * but the row is kept, with its status and branch sha set and what names it listed; run again once that is resolved, or
  * pass {@code --force}. The sha is resolved from the tree's HEAD by subject and patch-id when not given. It reports
  * whether that sha is on {@code origin/<branch>} (local refs, no fetch), removes Open items naming the row only for those
- * given {@code --evidence}, removes the row's tree only when it is landed, clean, idle and old enough, deletes uncited
+ * given {@code --evidence} (each saved with its evidence to the
+ * session's done archive, {@link DoneArchive}), removes the row's tree only when it is landed, clean, idle and old enough, deletes uncited
  * deploy logs older than 14 days and test-session cookie jars, appends the landed entry to the landed ledger
  * ({@code coord.ledger}; compare-and-swap, never twice for the same entry and sha; {@code --reopen} with
  * {@code --status dropped} appends a {@code reopened} marker instead, and for a row an earlier close deleted does only
@@ -132,6 +135,9 @@ public final class CoordCloseRow implements SynCommand {
 
         @Option(names = "--commit-kb", description = "With --apply, commit the plan path and the ledger (nothing else) in kb; never pushes")
         boolean commitKb;
+
+        /** The session whose done archive keeps the removed Open items. */
+        Supplier<@Nullable String> environmentSession = () -> System.getenv("CLAUDE_CODE_SESSION_ID");
     }
 
     /** {@code --serves none --reason TEXT}: the explicit excuse for a landed row that names no objective. */
@@ -280,6 +286,7 @@ public final class CoordCloseRow implements SynCommand {
                 branch);
         Path entryFile = removedEntry(table, row, outcome, file);
         refuseDirtyEntry(kb, entryFile);
+        Archived archived = archived(kb, file, outcome);
         String trees = trees(context, main, treeDir, landing.full() != null, mutate);
         List<Path> files = new ArrayList<>(transientFiles(main, content + "\n" + Backlog.textBeside(file)));
         if (entryFile != null) {
@@ -289,16 +296,56 @@ public final class CoordCloseRow implements SynCommand {
             append(ledgerFile, change);
             write(opened.planFile(), outcome);
             files.forEach(CoordCloseRow::delete);
+            archived.write();
         }
-        String kbLine = commitKb(kb, outcome, ledgerToCommit(kb, ledgerFile, change), entryFile, landing.shortSha(),
-                mutate);
+        String kbLine = commitKb(kb, outcome, ledgerToCommit(kb, ledgerFile, change), entryFile, archived.path(),
+                landing.shortSha(), mutate);
         String shortSha = landing.shortSha();
         return new Report(rowId, outcome.oldStatus(), outcome.newStatus(), shortSha == null ? "" : shortSha,
                 landing.pushed(), mutate, outcome.added(), outcome.removed(), outcome.diff(),
                 outcome.ticked().stream().map(Object::toString).toList(), outcome.needsEvidence(), outcome.dependants(), lint,
                 landing.mainDirty(), trees, files.stream().map(Path::toString).toList(), kbLine,
-                ledgerText(change, mutate),
+                ledgerText(change, mutate) + archived.note(),
                 landing.full() == null ? List.of() : unblocked(outcome.content(), ledgerFile.ledger()));
+    }
+
+    /** The done archive and the lines it gains; {@code archive} is null when there is nothing to save or nowhere. */
+    private record Archived(@Nullable DoneArchive archive, String lines, String note) {
+
+        void write() {
+            if (archive != null) {
+                archive.write(lines);
+            }
+        }
+
+        @Nullable Path path() {
+            return archive == null ? null : archive.path();
+        }
+    }
+
+    /**
+     * Where the Open items this close removes on evidence are saved, as {@code coord-close-item} saves its own. Refused
+     * when the archive is dirty in kb. Without a session identity they are not saved, and the close says so.
+     */
+    private Archived archived(PlanFile.@Nullable Kb kb, Path plan, CoordRowClose.Outcome outcome) {
+        if (outcome.ticked().isEmpty()) {
+            return new Archived(null, "", "");
+        }
+        String session = writes.environmentSession.get();
+        if (session == null || session.isBlank()) {
+            return new Archived(null, "", "; removed Open items not archived (CLAUDE_CODE_SESSION_ID is unset)");
+        }
+        Path path = DoneArchive.beside(plan);
+        String inKb = kb == null ? null : PlanFile.inKb(kb, path);
+        if (kb != null && inKb != null && PlanFile.dirty(kb, inKb, git)) {
+            throw new CoordRowClose.Refusal(path + " has uncommitted changes in kb; commit or revert them first");
+        }
+        LocalDate day = today == null ? LocalDate.now(ZoneOffset.UTC) : today;
+        String lines = outcome.ticked().stream()
+                .map(item -> "- " + item.item().replaceFirst("^- \\[ \\] ", "").strip() + " | evidence: "
+                        + item.evidence().strip() + " (closed " + day + ")")
+                .collect(Collectors.joining("\n"));
+        return new Archived(DoneArchive.open(path, DoneArchive.session(null, session)), lines, "");
     }
 
     /** The rows this landing unblocks; the closed row counts as landed even when it has left the plan. */
@@ -322,7 +369,7 @@ public final class CoordCloseRow implements SynCommand {
         CoordRowClose.Outcome untouched = new CoordRowClose.Outcome("not in plan", status, opened.planFile().content(),
                 "", 0, 0, List.of(), List.of(), List.of());
         String kbLine = commitKb(opened.kb(), untouched, ledgerToCommit(opened.kb(), ledgerFile, change), null, null,
-                opened.mutate());
+                null, opened.mutate());
         return new Report(rowId, untouched.oldStatus(), untouched.newStatus(), "", "-", opened.mutate(), 0, 0, "",
                 List.of(), List.of(), List.of(), List.of(), List.of(), "none", List.of(), kbLine,
                 ledgerText(change, opened.mutate()), List.of());
@@ -662,12 +709,12 @@ public final class CoordCloseRow implements SynCommand {
 
     /** Commits the plan path alone ({@code git commit -- <path>} leaves anything else staged out); never pushes. */
     private String commitKb(PlanFile.@Nullable Kb kb, CoordRowClose.Outcome outcome, @Nullable String ledger,
-            @Nullable Path entryFile, @Nullable String shortSha, boolean mutate) {
+            @Nullable Path entryFile, @Nullable Path archive, @Nullable String shortSha, boolean mutate) {
         if (!writes.commitKb || kb == null) {
             return "not requested";
         }
         String message = "coordinator-plan: close " + rowId + " (" + (shortSha == null ? status : shortSha) + ")";
-        List<String> paths = commitPaths(kb, ledger, entryFile);
+        List<String> paths = commitPaths(kb, ledger, entryFile, archive);
         if (!mutate) {
             return "would commit " + String.join(" ", paths) + " '" + message + "' (with --apply)";
         }
@@ -677,8 +724,9 @@ public final class CoordCloseRow implements SynCommand {
         return PlanFile.commit(kb, paths, message, git);
     }
 
-    /** The plan, plus the ledger and the deleted entry file when there are any (kb-relative). */
-    private static List<String> commitPaths(PlanFile.Kb kb, @Nullable String ledger, @Nullable Path entryFile) {
+    /** The plan, plus the ledger, the deleted entry file and the done archive when there are any (kb-relative). */
+    private static List<String> commitPaths(PlanFile.Kb kb, @Nullable String ledger, @Nullable Path entryFile,
+            @Nullable Path archive) {
         List<String> paths = new ArrayList<>(List.of(kb.plan()));
         if (ledger != null) {
             paths.add(ledger);
@@ -686,6 +734,10 @@ public final class CoordCloseRow implements SynCommand {
         String entryPath = entryFile == null ? null : PlanFile.inKb(kb, entryFile);
         if (entryPath != null) {
             paths.add(entryPath);
+        }
+        String archivePath = archive == null ? null : PlanFile.inKb(kb, archive);
+        if (archivePath != null) {
+            paths.add(archivePath);
         }
         return paths;
     }
