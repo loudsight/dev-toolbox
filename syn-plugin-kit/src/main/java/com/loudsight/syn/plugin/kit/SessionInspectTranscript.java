@@ -44,7 +44,7 @@ public final class SessionInspectTranscript implements SynCommand {
     @Option(names = "--latest", description = "The session with the most recent activity (it may be this one)")
     boolean latest;
 
-    @Option(names = "--projects-dir", description = "Transcript directory (default: ~/.claude/projects/<this repo>)")
+    @Option(names = "--projects-dir", description = "Transcript directory (default: every ~/.claude/projects folder of this repo's sessions)")
     @Nullable Path projectsDir;
 
     @Override
@@ -60,10 +60,9 @@ public final class SessionInspectTranscript implements SynCommand {
     @Override
     public int run(Context context) throws IOException {
         Output out = context.out();
-        Path projects = projectsDir != null ? projectsDir : SessionStore.defaultProjectsDir(context.repoRoot());
         Path file;
         try {
-            file = resolve(projects);
+            file = resolve(context);
         } catch (IllegalArgumentException e) {
             out.errorln(Objects.requireNonNullElse(e.getMessage(), "invalid argument"));
             return ExitCodes.USAGE;
@@ -73,8 +72,10 @@ public final class SessionInspectTranscript implements SynCommand {
         return ExitCodes.OK;
     }
 
-    private Path resolve(Path projects) throws IOException {
+    /** A transcript file needs no directory to be found in, so the repository's folders are looked up only for an id or {@code --latest}. */
+    private Path resolve(Context context) throws IOException {
         if (latest) {
+            List<Path> projects = SessionStore.projectDirs(projectsDir, context);
             Path newest = null;
             Instant newestAt = Instant.MIN;
             for (Path candidate : SessionStore.transcripts(projects, null)) {
@@ -96,6 +97,7 @@ public final class SessionInspectTranscript implements SynCommand {
         if (Files.isRegularFile(asPath)) {
             return asPath;
         }
+        List<Path> projects = SessionStore.projectDirs(projectsDir, context);
         List<Path> matches = new ArrayList<>();
         for (Path candidate : SessionStore.transcripts(projects, null)) {
             if (SessionTranscript.idOf(candidate).startsWith(target.toLowerCase(Locale.ROOT))) {

@@ -49,7 +49,7 @@ public final class SessionListOpen implements SynCommand {
     @Option(names = "--all", description = "List every non-empty session in the window, not only the open ones")
     boolean all;
 
-    @Option(names = "--projects-dir", description = "Transcript directory (default: ~/.claude/projects/<this repo>)")
+    @Option(names = "--projects-dir", description = "Transcript directory (default: every ~/.claude/projects folder of this repo's sessions)")
     @Nullable Path projectsDir;
 
     @Option(names = "--sessions-dir", description = "Claude Code process registry (default: ~/.claude/sessions)")
@@ -87,7 +87,7 @@ public final class SessionListOpen implements SynCommand {
             out.errorln(Objects.requireNonNullElse(e.getMessage(), "invalid argument"));
             return ExitCodes.USAGE;
         }
-        Path projects = projectsDir != null ? projectsDir : SessionStore.defaultProjectsDir(context.repoRoot());
+        List<Path> projects = SessionStore.projectDirs(projectsDir, context);
         Path registry = sessionsDir != null ? sessionsDir : SessionStore.defaultSessionsDir();
         Set<String> running = SessionStore.liveIds(registry);
         SynConfig config = SynConfig.load(context.repoRoot());

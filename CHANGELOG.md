@@ -38,6 +38,8 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 - **`coord-review-previous`** without `--transcripts` reads every `~/.claude/projects` folder of the repository's sessions
   (main checkout, the workspace around `repos/`, work trees), not only the one named after the tree it runs in, and
   `--quiet-minutes 0` never skips a session as live. No action needed.
+- **`session-list-open` and `session-inspect-transcript`** without `--projects-dir` read those same folders, so from a work
+  tree they see the whole repository's sessions. No action needed.
 
 ## 0.0.5
 
