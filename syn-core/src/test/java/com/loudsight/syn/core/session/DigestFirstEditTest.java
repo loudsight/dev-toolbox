@@ -62,4 +62,11 @@ class DigestFirstEditTest {
         assertEquals(2, row.path("toolCalls").path("Read").asInt());
         assertTrue(row.has("toolCalls"));
     }
+
+    @Test
+    void recordedRowSaysWhetherAReportWasFound(@TempDir Path root) throws Exception {
+        ObjectNode row = DigestRecord.row(digest(root, "done"));
+
+        assertTrue(row.path("reportFound").asBoolean(), "without it, the missing-line flags of a row with no report read as compliant");
+    }
 }
