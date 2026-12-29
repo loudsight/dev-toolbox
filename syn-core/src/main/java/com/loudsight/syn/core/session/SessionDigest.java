@@ -38,16 +38,23 @@ import tools.jackson.databind.node.ObjectNode;
  * or path of each of the largest tool results. This class holds the logic; a command shell supplies the options and
  * prints the returned lines.
  *
- * <p>A verify passed when a foreground {@code mvn ... verify} call's {@code tool_result} is not an error, or when a
- * {@code run_in_background} one's {@code <task-notification>} names its call and says {@code (exit code 0)}. Limit: the
- * check is per worker, not per module; any passing verify counts. {@link VerifyCoverage} decides which {@code mvn test}
+ * <p>A Maven call is a {@code mvn} or {@code syn build-run-locked} command. A verify passed when a foreground verify
+ * call's {@code tool_result} is not an error, or when a backgrounded one's ({@code run_in_background}, or moved to the
+ * background while running) {@code <task-notification>} names its call and says {@code (exit code 0)}; one the shell
+ * backgrounds with a trailing {@code &} never passes. Limit: the check is per worker, not per module; any passing
+ * verify counts. {@link VerifyCoverage} decides which {@code mvn test}
  * runs and pass claims that leaves unverified.
  */
 public final class SessionDigest {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private static final int REPORT_HEAD = 200;
-    private static final Pattern MVN = Pattern.compile("\\bmvn\\b");
+    /** Maven itself, or the {@code syn} command that runs it with the same arguments. */
+    private static final Pattern MVN = Pattern.compile("\\bmvn\\b|\\bsyn\\s+build-run-locked\\b");
+    private static final Pattern SHELL_BACKGROUNDED = Pattern.compile("(?<!&)&\\s*$");
+    /** How the tool result of a call that is still running starts. */
+    private static final Pattern STILL_RUNNING = Pattern.compile(
+            "^Command (running in background with ID|was manually backgrounded|[^\\n]*moved to the background)");
     /** A passing {@code mvn install} runs the whole verify lifecycle, so it counts as a verification. */
     private static final Pattern VERIFY = Pattern.compile("\\b(verify|install)\\b");
     private static final double OUTPUT_WEIGHT = 5;
@@ -60,7 +67,9 @@ public final class SessionDigest {
     private static final Pattern TEST_GOAL = Pattern.compile("(^|\\s)test(\\s|$)");
     private static final Pattern SKIP_TESTS = Pattern.compile("-DskipTests|-Dmaven\\.test\\.skip");
     private static final Pattern CLAIM = Pattern.compile(
-            "(?<![-\\w])verify\\b[^\\n]*?\\b(pass|passed|passes|passing|green|succeeded|success)\\b|BUILD SUCCESS", Pattern.CASE_INSENSITIVE);
+            "(?<![-\\w])verify\\b[^\\n]*?\\b(pass|passed|passes|passing|green|succeeded|success)\\b"
+                    + "|BUILD SUCCESS[^\\n]*?(?<![-\\w])verify\\b",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern FACTS_LINE = Pattern.compile("(?im)^\\W*facts:[ \\t]*(.*)$");
     private static final Pattern FACTS_WRONG = Pattern.compile("(?i)\\bwrong\\b");
     private static final Pattern HOOKS_LINE =Pattern.compile("(?im)^\\W*hooks:");
@@ -336,6 +345,8 @@ public final class SessionDigest {
             if (params.path("run_in_background").asBoolean(false)) {
                 tally.add(VERIFY_BACKGROUND);
                 tally.backgroundVerifyCalls.add(callId);
+            } else if (SHELL_BACKGROUNDED.matcher(command).find()) {
+                tally.add(VERIFY_BACKGROUND);
             } else {
                 tally.verifyCalls.add(callId);
             }
@@ -360,14 +371,25 @@ public final class SessionDigest {
         boolean error = block.path("is_error").asBoolean(false);
         String callId = block.path("tool_use_id").asString("");
         if (tally.verifyCalls.remove(callId) && !error) {
-            tally.add(VERIFY_PASSED);
-            tally.coverage.verifyPassed(callId);
+            if (stillRunning(block.path("content"))) {
+                tally.add(VERIFY_BACKGROUND);
+                tally.backgroundVerifyCalls.add(callId);
+            } else {
+                tally.add(VERIFY_PASSED);
+                tally.coverage.verifyPassed(callId);
+            }
         }
         if (SessionLedger.denied(block)) {
             tally.add(DENIALS);
         } else if (error && block.path("content").toString().contains("hook error")) {
             tally.add(HOOK_BLOCKS);
         }
+    }
+
+    /** True when a tool result (a string or text blocks) says its command moved to the background. */
+    private static boolean stillRunning(JsonNode content) {
+        String text = content.isArray() ? content.path(0).path("text").asString("") : content.asString("");
+        return STILL_RUNNING.matcher(text).find();
     }
 
     /**
