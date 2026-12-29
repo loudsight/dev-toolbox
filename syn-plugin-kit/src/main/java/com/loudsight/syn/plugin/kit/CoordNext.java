@@ -116,7 +116,7 @@ public final class CoordNext implements SynCommand {
         addBacklog(file, parsed, settings, day, landed, json, text);
         PriorityObjective.of(parsed).ifPresent(priority -> {
             json.put("priority", priority);
-            text.add(0, priority);
+            text.addAll(0, List.of(priority, "This objective outranks the ranking below."));
         });
         context.out().emit(json, String.join("\n", text));
         if (!result.refused()) {
