@@ -5,6 +5,10 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## Unreleased
 
+- **`coord-import-ledger --from-export DIR`** imports what `coord-export-ledger` wrote (titles, details, evidence,
+  decisions, handovers; not holders, events, or who and when). No action needed.
+- **`session-clean-scratch` sizes are what the files occupy on disk** (`du -sk`), and **`session-list-open` also lists
+  ended sessions that still hold temp files**, with their size (`--json`: `tempBytes`). No action needed.
 - **`coord-find-ledger`** (new, read-only): the tasks in a running instance's work ledger that a row name picks out. Same
   `SYN_REMOTE_URL` and `AGENT_CLIENT_SECRET` as `coord-record-ledger`. No action needed.
 - **Launcher: a rebuild lays `.syn-cache/lib` and `plugins` out fresh.** Copied over the old cache, a newer release's jars sat beside

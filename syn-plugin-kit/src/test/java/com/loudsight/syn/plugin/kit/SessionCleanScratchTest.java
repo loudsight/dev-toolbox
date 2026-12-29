@@ -88,9 +88,21 @@ class SessionCleanScratchTest {
         Result result = clean();
 
         assertEquals(ExitCodes.OK, result.exit());
-        assertTrue(result.stdout().contains("would delete 2 folders (0.0 KB)"), result.stdout());
+        assertTrue(result.stdout().contains("would delete 2 folders ("), result.stdout());
         assertTrue(Files.exists(over));
         assertFalse(Files.exists(scratch.resolve(SessionScratch.OWNERS_FILE)));
+    }
+
+    @Test
+    void sizesAreWhatTheFilesOccupyOnDiskNotTheirApparentLength() throws Exception {
+        Path over = session(OVER);
+        try (var sparse = new java.io.RandomAccessFile(over.resolve("tasks/sparse").toFile(), "rw")) {
+            sparse.setLength(512L * 1024 * 1024);
+        }
+
+        long bytes = SessionScratch.weigh(over).bytes();
+
+        assertTrue(bytes >= 1024 && bytes < 16L * 1024 * 1024, "on-disk size: " + bytes);
     }
 
     @Test

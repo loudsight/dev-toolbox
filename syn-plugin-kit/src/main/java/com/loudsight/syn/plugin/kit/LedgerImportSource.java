@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,10 +31,16 @@ final class LedgerImportSource {
     record Proof(String kind, String ref, String summary) {
     }
 
+    /** One recorded decision. */
+    record Decision(String summary, String rationale) {
+    }
+
     /** One task to be; {@code detail} and {@code handover} are null when the files have none. */
-    record Item(String id, String title, @Nullable Detail detail, List<Proof> evidence, @Nullable String handover) {
+    record Item(String id, String title, @Nullable Detail detail, List<Proof> evidence, List<Decision> decisions,
+            @Nullable String handover) {
         Item {
             evidence = List.copyOf(evidence);
+            decisions = List.copyOf(decisions);
         }
     }
 
@@ -81,12 +88,92 @@ final class LedgerImportSource {
         if (Files.isRegularFile(handover)) {
             String text = Files.readString(handover, StandardCharsets.UTF_8);
             if (!text.isBlank()) {
-                items.add(new Item("HANDOVER", "HANDOVER: coordinator handover", null, List.of(),
+                items.add(new Item("HANDOVER", "HANDOVER: coordinator handover", null, List.of(), List.of(),
                         bounded(text, HANDOVER)));
             }
         }
         items.addAll(rows.values());
         return new Sources(items, problems, entriesWithoutRow(plans, named));
+    }
+
+    /**
+     * Reads what {@code coord-export-ledger} wrote, one task a file, oldest task first. Who did something and when,
+     * the holder and the events are the instance's own record and are not taken. A task is named as
+     * {@link LedgerImportSource} says, so two exported tasks with one name are reported and only the older is taken.
+     *
+     * @throws IOException if the directory or a file cannot be read
+     */
+    static Sources readExport(Path directory) throws IOException {
+        List<Path> files;
+        try (var listed = Files.list(directory)) {
+            files = listed.filter(file -> file.toString().endsWith(".md") && Files.isRegularFile(file)).sorted().toList();
+        }
+        List<String> problems = new ArrayList<>();
+        List<Exported> tasks = new ArrayList<>();
+        for (Path file : files) {
+            try {
+                Exported task = exported(LedgerMarkdown.parse(Files.readString(file, StandardCharsets.UTF_8)));
+                if (task == null) {
+                    problems.add(file.getFileName() + ": no task with a title, skipped");
+                } else {
+                    tasks.add(task);
+                }
+            } catch (IllegalArgumentException e) {
+                problems.add(file.getFileName() + ": " + e.getMessage());
+            }
+        }
+        tasks.sort(Comparator.comparing(Exported::created));
+        Map<String, Item> items = new LinkedHashMap<>();
+        for (Exported task : tasks) {
+            if (items.putIfAbsent(task.item().id(), task.item()) != null) {
+                problems.add(task.item().id() + ": more than one exported task carries this name, the newer is left out");
+            }
+        }
+        return new Sources(List.copyOf(items.values()), problems, 0);
+    }
+
+    /** The name of the task titled {@code title}: what is before its first {@code ": "}, else all of it. */
+    static String rowId(String title) {
+        int end = title.indexOf(": ");
+        return end < 0 ? title : title.substring(0, end);
+    }
+
+    /** One exported task and when it was made. */
+    private record Exported(String created, Item item) {
+    }
+
+    private static @Nullable Exported exported(List<LedgerMarkdown.Section> sections) {
+        String title = "";
+        String created = "";
+        Detail detail = null;
+        String handover = null;
+        List<Proof> evidence = new ArrayList<>();
+        List<Decision> decisions = new ArrayList<>();
+        for (LedgerMarkdown.Section section : sections) {
+            Map<String, String> fields = section.fields();
+            switch (section.type()) {
+                case "task" -> {
+                    title = fields.getOrDefault("title", "");
+                    created = fields.getOrDefault("created", "");
+                }
+                case "detail" -> {
+                    detail = new Detail(fields.getOrDefault("class", ""), fields.getOrDefault("tags", ""),
+                            fields.getOrDefault("deps", ""), fields.getOrDefault("status", ""));
+                }
+                case "handover" -> {
+                    handover = fields.get("text");
+                }
+                case "evidence" -> evidence.add(new Proof(fields.getOrDefault("kind", ""),
+                        fields.getOrDefault("ref", ""), fields.getOrDefault("summary", "")));
+                case "decision" -> decisions.add(new Decision(fields.getOrDefault("summary", ""),
+                        fields.getOrDefault("rationale", "")));
+                default -> {
+                    // events are what the instance saw happen
+                }
+            }
+        }
+        return title.isBlank() ? null
+                : new Exported(created, new Item(rowId(title), title, detail, evidence, decisions, handover));
     }
 
     private static void rows(String content, Path plans, Map<String, Item> rows, List<String> named,
@@ -121,7 +208,7 @@ final class LedgerImportSource {
             }
             String title = cell(table, row, "title");
             rows.put(id, new Item(id, bounded(title.isEmpty() ? id : id + ": " + title, TITLE),
-                    detail(table, row, entry), evidence, null));
+                    detail(table, row, entry), evidence, List.of(), null));
         }
     }
 
@@ -158,7 +245,7 @@ final class LedgerImportSource {
             for (int from = 0; from < lines.size(); from += LEDGER_LINES) {
                 String id = "LEDGER-" + month + "." + (from / LEDGER_LINES + 1);
                 items.add(new Item(id, id + ": landed ledger", null,
-                        lines.subList(from, Math.min(from + LEDGER_LINES, lines.size())), null));
+                        lines.subList(from, Math.min(from + LEDGER_LINES, lines.size())), List.of(), null));
             }
         });
         return List.copyOf(items);
