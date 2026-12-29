@@ -7,8 +7,12 @@ dir=$(cd "$(dirname "$0")" && pwd)
 cache=$dir/.syn-cache
 if [ ! -d "$cache/lib" ] || [ "$dir/pom.xml" -nt "$cache/lib" ]; then
     echo "syn: setting up $cache" >&2
+    # Laid out fresh, then swapped in: copied over the old cache, an older version's jar stays on the classpath and can win.
+    next=$cache/next.$$
     # shellcheck disable=SC2086
-    mvn -q --strict-checksums -f "$dir/pom.xml" package -Dsyn.home="$cache" $SYN_MAVEN_ARGS >&2 || exit 1
+    mvn -q --strict-checksums -f "$dir/pom.xml" package -Dsyn.home="$next" $SYN_MAVEN_ARGS >&2 || { rm -rf "$next"; exit 1; }
+    rm -rf "$cache/lib" "$cache/plugins"
+    mv "$next"/* "$cache/" && rmdir "$next" || exit 1
     touch "$cache/lib"
 fi
 REPO_ROOT=${REPO_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}

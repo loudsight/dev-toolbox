@@ -5,6 +5,13 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## Unreleased
 
+- **`coord-find-ledger`** (new, read-only): the tasks in a running instance's work ledger that a row name picks out. Same
+  `SYN_REMOTE_URL` and `AGENT_CLIENT_SECRET` as `coord-record-ledger`. No action needed.
+- **Launcher: a rebuild lays `.syn-cache/lib` and `plugins` out fresh.** Copied over the old cache, a newer release's jars sat beside
+  the older ones and syn could run the old version. Take the new `launcher/syn.tmpl`; until then delete `.syn-cache/` after a
+  version bump.
+- **`worktree-land` and `coord-land-row` purposes are within the 130-character default.** Once on a release with this, drop a
+  `conventions.purpose-max=140` added for them.
 - **`coord-close-row` no longer deletes `.syn-cache` files.** It removed every test-session cookie jar and every uncited
   deploy log over 14 days old, whichever row was closing. A repository that relied on that to prune them does it itself.
 - **`worktree-sweep` keeps a fresh unlanded tree recorded `done-unlanded`** until it has been idle for
@@ -29,6 +36,13 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
   `SYN_REMOTE_HEADERS` (one `Name: value` a line), plus the access-proxy service token when both
   `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` are set. `coord-record-ledger describe` writes a task's class, tags,
   dependencies and status, which the export keeps in a `detail` section. No action needed.
+- **`session-list-open` and `session-inspect-transcript`** without `--projects-dir` read those same folders, so from a work
+  tree they see the whole repository's sessions. No action needed.
+- **The public-repo hooks no longer call `publish-check-gate`** (0.0.7 and 0.0.8 did). Run `syn publish-install-hooks` again
+  to replace hooks written by those releases.
+
+## 0.0.8
+
 - **`base-container/`** (a container image build context) is no longer part of this repository: a repository that built
   an image from it keeps its own copy.
 - **`worktree.layout=repos`** (optional; the default `superproject` behaves as before): the `worktree-*` commands, the
@@ -38,8 +52,18 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 - **`coord-review-previous`** without `--transcripts` reads every `~/.claude/projects` folder of the repository's sessions
   (main checkout, the workspace around `repos/`, work trees), not only the one named after the tree it runs in, and
   `--quiet-minutes 0` never skips a session as live. No action needed.
-- **`session-list-open` and `session-inspect-transcript`** without `--projects-dir` read those same folders, so from a work
-  tree they see the whole repository's sessions. No action needed.
+
+## 0.0.7
+
+- **`publish-install-hooks` writes hooks that call `publish-check-gate`**, which a private plugin provides and syn does not
+  ship: without one they refuse every commit and push. Fixed after 0.0.8.
+- **`worktree-create` seeds the new tree's `.syn-cache`** (`lib` and `plugins`), so hooks with `SYN_NO_SELF_UPDATE=1` find the
+  plugins. No action needed.
+
+## 0.0.6
+
+- **`catalog.exclude`** (new setting): commands named in it are left out of `scripts/INDEX.md`, by both the writer and the
+  staleness check. No action needed.
 
 ## 0.0.5
 

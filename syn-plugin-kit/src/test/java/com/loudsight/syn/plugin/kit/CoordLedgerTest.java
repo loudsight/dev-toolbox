@@ -227,6 +227,20 @@ class CoordLedgerTest {
     }
 
     @Test
+    void findPrintsOneLinePerMatchAndExitsOneForNone(@TempDir Path root) throws Exception {
+        values.put("find", List.of(Map.of("id", "task-1", "title", "T-A: fix\nit", "createdAt", "2026-01-01T10:00")));
+
+        Result found = Fixtures.run(new CoordFindLedger(environment), root, "T-A");
+
+        assertEquals(0, found.exit(), found.stderr());
+        assertEquals("task-1\tT-A: fix it", found.stdout().stripTrailing());
+        assertTrue(requests.contains("/api/rpc/ledger.find {\"row\":\"T-A\"}"), requests.toString());
+
+        values.put("find", List.of());
+        assertEquals(1, Fixtures.run(new CoordFindLedger(environment), root, "T-B").exit());
+    }
+
+    @Test
     void thereIsNoDefaultAddress(@TempDir Path root) throws Exception {
         environment = Map.of(LedgerInstance.SECRET_ENV, "s3cret");
 

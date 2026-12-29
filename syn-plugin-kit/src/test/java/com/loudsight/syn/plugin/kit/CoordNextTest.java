@@ -100,8 +100,19 @@ class CoordNextTest {
 
         Result result = next(root, plan);
 
-        assertEquals(List.of("**PRIORITY OBJECTIVE (fixture):**", "finish the widget first."),
-                lines(result).subList(0, 2), result.stdout() + result.stderr());
+        assertEquals(List.of("**PRIORITY OBJECTIVE (fixture):**", "finish the widget first.",
+                "This objective outranks the ranking below."),
+                lines(result).subList(0, 3), result.stdout() + result.stderr());
+    }
+
+    @Test
+    void withoutAPriorityObjectiveNothingIsSaidToOutrankTheRanking(@TempDir Path root) throws Exception {
+        Path plan = setUp(root, "coord.dispatch.max=4\n", ready("T-A", "-", "ops", "mod-a"));
+
+        Result result = next(root, plan);
+
+        assertEquals(0, result.exit(), result.stdout() + result.stderr());
+        assertFalse(result.stdout().contains("outranks the ranking"), result.stdout());
     }
 
     @Test
