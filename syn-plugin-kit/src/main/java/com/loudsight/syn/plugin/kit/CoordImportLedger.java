@@ -25,7 +25,10 @@ import tools.jackson.databind.JsonNode;
  * Copies the coordinator's plan, backlog, entry files, landed ledger and handover into an instance's work ledger.
  * A task is found by the row id that starts its title (see {@link LedgerImportSource}), so running it again adds only
  * what is new. What the instance already holds is not replaced unless {@code --update} is given. Open items are not
- * rows and are not copied. Exits 1 when something could not be copied, 2 when the environment does not name an
+ * rows and are not copied.
+ *
+ * <p>{@code --from-export} copies what {@code coord-export-ledger} wrote instead: titles, details, evidence,
+ * decisions and handovers. Who did each and when, the holders and the events stay in the export. Exits 1 when something could not be copied, 2 when the environment does not name an
  * instance or a setting is malformed. See {@link LedgerInstance} for the environment.
  */
 @Command(name = "coord-import-ledger", mixinStandardHelpOptions = true,
@@ -49,6 +52,10 @@ public final class CoordImportLedger implements SynCommand {
     @Option(names = "--handover", paramLabel = "FILE",
             description = "The handover (default: coordinator-handover.md beside the plan)")
     private @Nullable Path handover;
+
+    @Option(names = "--from-export", paramLabel = "DIR",
+            description = "Import what coord-export-ledger wrote, instead of the coordinator's files")
+    private @Nullable Path export;
 
     @Option(names = "--update", description = "Also replace a detail or handover that differs from the files")
     private boolean update;
@@ -83,18 +90,19 @@ public final class CoordImportLedger implements SynCommand {
         private int details;
         private int evidence;
         private int handovers;
+        private int decisions;
     }
 
     @Override
     public int run(Context context) {
         Path root = context.repoRoot();
         dryRun = context.dryRun();
+        if (export != null && (plan != null || ledger != null || handover != null)) {
+            context.out().errorln(NAME + ": --from-export takes no --plan, --ledger or --handover");
+            return ExitCodes.USAGE;
+        }
         try {
-            CoordSettings settings = CoordSettings.of(SynConfig.load(root)::get);
-            Path planFile = plan == null ? root.resolve(settings.plan()) : plan;
-            LedgerImportSource.Sources sources = LedgerImportSource.read(planFile,
-                    ledger == null ? root.resolve(settings.ledger()) : ledger,
-                    handover == null ? planFile.resolveSibling("coordinator-handover.md") : handover);
+            LedgerImportSource.Sources sources = sources(root);
             LedgerInstance instance = LedgerInstance.from(environment,
                     dryRun ? LedgerInstance.READ_SCOPE : LedgerInstance.WRITE_SCOPE);
             return copy(context, instance, sources);
@@ -112,6 +120,16 @@ public final class CoordImportLedger implements SynCommand {
             context.out().errorln(NAME + ": interrupted");
             return ExitCodes.FAILURE;
         }
+    }
+
+    private LedgerImportSource.Sources sources(Path root) throws IOException, CoordSettings.Malformed {
+        if (export != null) {
+            return LedgerImportSource.readExport(export);
+        }
+        CoordSettings settings = CoordSettings.of(SynConfig.load(root)::get);
+        Path planFile = plan == null ? root.resolve(settings.plan()) : plan;
+        return LedgerImportSource.read(planFile, ledger == null ? root.resolve(settings.ledger()) : ledger,
+                handover == null ? planFile.resolveSibling("coordinator-handover.md") : handover);
     }
 
     private int copy(Context context, LedgerInstance instance, LedgerImportSource.Sources sources)
@@ -134,15 +152,17 @@ public final class CoordImportLedger implements SynCommand {
             }
             detail(instance, task, item, counts);
             evidence(instance, task, item, counts, problems);
+            decisions(instance, task, item, counts, problems);
             handover(instance, task, item, counts);
         }
         problems.forEach(problem -> context.out().errorln(NAME + ": " + problem));
         context.out().emit(Map.of("dryRun", dryRun, "tasks", counts.tasks, "details", counts.details,
-                        "evidence", counts.evidence, "handovers", counts.handovers,
+                        "evidence", counts.evidence, "decisions", counts.decisions, "handovers", counts.handovers,
                         "entriesWithoutRow", sources.entriesWithoutRow(), "problems", problems),
                 (dryRun ? "would write " : "wrote ") + counts.tasks + " task(s), " + counts.details
-                        + " detail(s), " + counts.evidence + " evidence, " + counts.handovers + " handover(s); "
-                        + sources.entriesWithoutRow() + " entry file(s) have no row");
+                        + " detail(s), " + counts.evidence + " evidence, " + counts.handovers + " handover(s)"
+                        + (export == null ? "; " + sources.entriesWithoutRow() + " entry file(s) have no row"
+                                : ", " + counts.decisions + " decision(s)"));
         return problems.isEmpty() ? ExitCodes.OK : ExitCodes.FAILURE;
     }
 
@@ -153,8 +173,7 @@ public final class CoordImportLedger implements SynCommand {
         int bytes = 0;
         for (JsonNode task : instance.call("status", Map.of())) {
             String title = task.path("title").asString("");
-            int end = title.indexOf(": ");
-            known.computeIfAbsent(end < 0 ? title : title.substring(0, end), ignoredId -> new ArrayList<>())
+            known.computeIfAbsent(LedgerImportSource.rowId(title), ignoredId -> new ArrayList<>())
                     .add(task.path("id").asString(""));
             bytes += ROW_BYTES + title.getBytes(StandardCharsets.UTF_8).length;
         }
@@ -214,6 +233,38 @@ public final class CoordImportLedger implements SynCommand {
             if (!dryRun) {
                 write(instance, "addEvidence", Map.of("taskId", Objects.requireNonNull(task), "kind", proof.kind(),
                         "ref", proof.ref(), "summary", proof.summary()));
+            }
+        }
+    }
+
+    private void decisions(LedgerInstance instance, @Nullable String task, LedgerImportSource.Item item,
+            Counts counts, List<String> problems) throws LedgerInstance.Failure, InterruptedException {
+        if (item.decisions().isEmpty()) {
+            return;
+        }
+        Set<LedgerImportSource.Decision> held = new HashSet<>();
+        int bytes = 0;
+        if (task != null) {
+            for (JsonNode row : instance.call("decisions", Map.of("taskId", task))) {
+                LedgerImportSource.Decision decision = new LedgerImportSource.Decision(
+                        row.path("summary").asString(""), row.path("rationale").asString(""));
+                held.add(decision);
+                bytes += ROW_BYTES + (decision.summary() + decision.rationale())
+                        .getBytes(StandardCharsets.UTF_8).length;
+            }
+        }
+        if (bytes > LISTING_BYTES) {
+            problems.add(item.id() + ": more decisions than the instance can list, none added");
+            return;
+        }
+        for (LedgerImportSource.Decision decision : item.decisions()) {
+            if (!held.add(decision)) {
+                continue;
+            }
+            counts.decisions++;
+            if (!dryRun) {
+                write(instance, "addDecision", Map.of("taskId", Objects.requireNonNull(task),
+                        "summary", decision.summary(), "rationale", decision.rationale()));
             }
         }
     }

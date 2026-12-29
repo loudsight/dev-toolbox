@@ -17,7 +17,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
@@ -89,7 +88,7 @@ public final class SessionCleanScratch implements SynCommand {
     public int run(Context context) throws IOException {
         Output out = context.out();
         Path home = claudeDir != null ? claudeDir : Path.of(System.getProperty("user.home"), ".claude");
-        Path root = tempDir != null ? tempDir : defaultTempDir();
+        Path root = tempDir != null ? tempDir : SessionScratch.defaultTempDir();
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
             out.println("session-clean-scratch: no temp directory " + root);
             return ExitCodes.OK;
@@ -185,13 +184,6 @@ public final class SessionCleanScratch implements SynCommand {
         return new Running(ids, directories);
     }
 
-    private static Path defaultTempDir() throws IOException {
-        String configured = System.getenv("CLAUDE_CODE_TMPDIR");
-        // Claude Code uses /tmp, which is a link on macOS: the real directory is what the transcripts name
-        Path base = configured != null ? Path.of(configured) : Objects.requireNonNull(Path.of("").toAbsolutePath().getRoot()).resolve("tmp").toRealPath();
-        return base.resolve("claude-" + Files.getAttribute(Path.of(System.getProperty("user.home")), "unix:uid"));
-    }
-
     private static String shortIds(Set<String> owners) {
         return String.join(",", owners.stream().sorted().map(id -> id.substring(0, Math.min(SHORT_ID, id.length()))).toList());
     }
@@ -206,27 +198,19 @@ public final class SessionCleanScratch implements SynCommand {
         report.folders().forEach(row -> byReason.computeIfAbsent(row.reason(), ignored -> new ArrayList<>()).add(row));
         long deletions = report.folders().stream().filter(Row::delete).count();
         text.append(String.format(Locale.ROOT, "session-clean-scratch: %s %d folders (%s); kept %d (%s)", report.applied() ? "deleted" : "would delete",
-                deletions, size(report.deleteBytes()), report.folders().size() - deletions, size(report.keptBytes())));
+                deletions, SessionScratch.size(report.deleteBytes()), report.folders().size() - deletions, SessionScratch.size(report.keptBytes())));
         if (summary) {
             return text.toString();
         }
         byReason.forEach((reason, rows) -> text.append(String.format(Locale.ROOT, "%n  %s %s: %d folders, %s", rows.get(0).delete() ? "delete" : "keep",
-                reason, rows.size(), size(rows.stream().mapToLong(Row::bytes).sum()))));
+                reason, rows.size(), SessionScratch.size(rows.stream().mapToLong(Row::bytes).sum()))));
         for (Row row : report.folders()) {
-            text.append(String.format(Locale.ROOT, "%n%9s  %-6s %s [%s] %s", size(row.bytes()), row.delete() ? "delete" : "keep", row.folder(),
+            text.append(String.format(Locale.ROOT, "%n%9s  %-6s %s [%s] %s", SessionScratch.size(row.bytes()), row.delete() ? "delete" : "keep", row.folder(),
                     row.owners(), row.reason()));
         }
         if (!report.applied() && deletions > 0) {
             text.append(System.lineSeparator()).append("Dry run: add --apply to delete.");
         }
         return text.toString();
-    }
-
-    private static String size(long bytes) {
-        if (bytes < 1024 * 1024) {
-            return String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0);
-        }
-        return bytes < 1024L * 1024 * 1024 ? String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024))
-                : String.format(Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024 * 1024));
     }
 }

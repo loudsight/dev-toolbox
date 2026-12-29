@@ -32,6 +32,7 @@ class CoordImportLedgerTest {
     private final Map<String, Map<String, String>> details = new LinkedHashMap<>();
     private final Map<String, List<Map<String, String>>> evidence = new LinkedHashMap<>();
     private final Map<String, Map<String, String>> handovers = new LinkedHashMap<>();
+    private final Map<String, List<Map<String, String>>> decisions = new LinkedHashMap<>();
     private final List<String> writes = new ArrayList<>();
     private int signIns;
     private int refusals;
@@ -81,6 +82,7 @@ class CoordImportLedgerTest {
             case "detail" -> details.get(task);
             case "evidence" -> evidence.getOrDefault(task, List.of());
             case "handover" -> handovers.get(task);
+            case "decisions" -> decisions.getOrDefault(task, List.of());
             default -> {
                 writes.add(operation);
                 yield write(operation, task, given);
@@ -98,6 +100,8 @@ class CoordImportLedgerTest {
             details.put(task, given);
         } else if ("addEvidence".equals(operation)) {
             evidence.computeIfAbsent(task, ignoredId -> new ArrayList<>()).add(given);
+        } else if ("addDecision".equals(operation)) {
+            decisions.computeIfAbsent(task, ignoredId -> new ArrayList<>()).add(given);
         } else {
             handovers.put(task, given);
         }
@@ -129,6 +133,59 @@ class CoordImportLedgerTest {
     private String idOf(String title) {
         return Objects.requireNonNull(tasks.stream().filter(task -> title.equals(task.get("title"))).findFirst()
                 .orElseThrow().get("id"));
+    }
+
+    private static LedgerMarkdown.Section section(String type, String id, String... pairs) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            fields.put(pairs[i], pairs[i + 1]);
+        }
+        return new LedgerMarkdown.Section(type, id, fields);
+    }
+
+    @Test
+    void anExportIsImportedOnceHoweverOftenItRuns(@TempDir Path root) throws Exception {
+        Path export = root.resolve("export");
+        Fixtures.write(export.resolve("old-2.md"), LedgerMarkdown.render(List.of(
+                section("task", "-", "title", "T-TWO: Second", "created", "2026-01-02T00:00:00Z", "holder", "someone"))));
+        Fixtures.write(export.resolve("old-1.md"), LedgerMarkdown.render(List.of(
+                section("task", "-", "title", "T-ONE: First", "created", "2026-01-01T00:00:00Z"),
+                section("detail", "-", "class", "enabler", "tags", "serves=obj-a", "deps", "", "status", "ready"),
+                section("handover", "-", "text", "Carry on.\nCarefully."),
+                section("decision", "d1", "summary", "Keep it", "rationale", "it works"),
+                section("evidence", "e1", "kind", "commit", "ref", "abc1234", "summary", ""),
+                section("event", "v1", "kind", "created", "detail", ""))));
+
+        Result first = run(root, "--from-export", export.toString());
+        int written = writes.size();
+        Result second = run(root, "--from-export", export.toString());
+
+        assertEquals(0, first.exit(), first.stderr());
+        assertEquals(List.of("T-ONE: First", "T-TWO: Second"), tasks.stream().map(task -> task.get("title")).toList());
+        String one = idOf("T-ONE: First");
+        assertEquals(Map.of("taskClass", "enabler", "tags", "serves=obj-a", "deps", "", "status", "ready"),
+                details.get(one));
+        assertEquals("Carry on.\nCarefully.", Objects.requireNonNull(handovers.get(one)).get("text"));
+        assertEquals(List.of(Map.of("summary", "Keep it", "rationale", "it works")), decisions.get(one));
+        assertEquals(List.of(Map.of("kind", "commit", "ref", "abc1234", "summary", "")), evidence.get(one));
+        assertEquals(0, second.exit(), second.stderr());
+        assertEquals(written, writes.size(), "nothing is written twice");
+    }
+
+    @Test
+    void whatCannotBeTakenFromAnExportIsReported(@TempDir Path root) throws Exception {
+        Path export = root.resolve("export");
+        Fixtures.write(export.resolve("a.md"), "edited by hand\n");
+        Fixtures.write(export.resolve("b.md"), LedgerMarkdown.render(List.of(section("task", "-", "title", "Same"))));
+        Fixtures.write(export.resolve("c.md"), LedgerMarkdown.render(List.of(section("task", "-", "title", "Same"))));
+
+        Result result = run(root, "--from-export", export.toString());
+
+        assertEquals(1, result.exit());
+        assertTrue(result.stderr().contains("a.md: line 1"), result.stderr());
+        assertTrue(result.stderr().contains("Same: more than one exported task"), result.stderr());
+        assertEquals(1, tasks.size());
+        assertEquals(2, run(root, "--from-export", export.toString(), "--plan", "p.md").exit());
     }
 
     @Test

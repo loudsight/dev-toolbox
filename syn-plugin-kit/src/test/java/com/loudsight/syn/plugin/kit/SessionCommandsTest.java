@@ -105,6 +105,28 @@ class SessionCommandsTest {
     }
 
     @Test
+    void anEndedSessionStillHoldingTempFilesIsListedWithTheirSize(@TempDir Path root) throws Exception {
+        Path projects = Files.createDirectories(root.resolve("projects"));
+        String holding = "b1000000-0000-0000-0000-000000000001";
+        String empty = "b2000000-0000-0000-0000-000000000002";
+        for (String id : List.of(holding, empty)) {
+            transcript(projects, id, user("2026-09-30T10:00:00Z", "go"), say("2026-09-30T10:01:00Z", "Done."));
+        }
+        Path temp = root.resolve("claude-501");
+        Fixtures.write(temp.resolve("-work/" + holding + "/tasks/out.log"), "output");
+        Files.createDirectories(temp.resolve("-work/" + empty + "/tasks"));
+        SessionListOpen command = list();
+        command.tempDir = temp;
+
+        Result result = runList(command, root, projects, root.resolve("registry"));
+
+        assertEquals(ExitCodes.OK, result.exit(), result.stderr());
+        assertTrue(result.stdout().contains("b1000000"), result.stdout());
+        assertTrue(result.stdout().contains("[temp files: "), result.stdout());
+        assertFalse(result.stdout().contains("b2000000"), "nothing pending and no temp file: " + result.stdout());
+    }
+
+    @Test
     void aHandBackWithoutAQuestionMarkIsStillPending(@TempDir Path root) throws Exception {
         Path projects = root.resolve("projects");
         String t = "2026-09-20T10:00:00Z";
