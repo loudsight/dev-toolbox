@@ -23,7 +23,8 @@ final class VerifyCoverage {
     private static final Pattern WRITES = Pattern.compile("\\b(sed|perl)\\b[^|;&\\n]*\\s-[a-zA-Z]*i|\\bgit\\b[^|;&\\n]*\\sadd\\b"
             + "|>\\s*[^\\s;|&]*(\\.java|pom\\.xml)\\b|\\.write\\(|write_text\\(|\\b(cp|mv|tee)\\s");
     private static final Pattern OWN_CLAIM = Pattern.compile(
-            "(?im)^\\W*(verify\\b[^\\n]*?\\bmvn\\b|mvn\\b[^\\n]*?\\bverify\\b)[^\\n]*?\\b(pass|passed|passes|passing|green|succeeded|success)\\b");
+            "(?im)^\\W*(verify\\b[^\\n]*?\\b(mvn|build-run-locked)\\b|(mvn\\b|(scripts/)?syn\\s+build-run-locked\\b)[^\\n]*?\\bverify\\b)"
+                    + "[^\\n]*?\\b(pass|passed|passes|passing|green|succeeded|success)\\b");
 
     /** Per verify call not yet judged: the unverified test runs and source changes made before it. */
     private final Map<String, int[]> calls = new HashMap<>();

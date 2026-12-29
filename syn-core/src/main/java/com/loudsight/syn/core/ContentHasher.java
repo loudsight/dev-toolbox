@@ -17,8 +17,8 @@ import java.util.stream.Stream;
 /**
  * Deterministic content hashes for directories: the digest runs over each file's path (relative to
  * the directory) and bytes, in sorted order, so it captures uncommitted changes and does not depend
- * on git. Ported from auto-agent's {@code ModuleContentHasher} with the same algorithm and the same
- * exclusions, so a hash computed here equals the one auto-agent computes for the same tree.
+ * on git. Hashes are compared across tools and runs, so a change to the algorithm or the exclusions
+ * changes the hash of an unchanged tree.
  */
 public final class ContentHasher {
 

@@ -124,7 +124,9 @@ class SessionDigestTest {
                 "verify: `mvn -o verify -f build/syn/pom.xml -pl syn-engine,syn-plugin-graph,syn-plugin-deploy` passed. Tests: 278"));
         assertTrue(SessionDigest.claimsVerifyPass("mvn -o verify: pass (12 tests)"));
         assertTrue(SessionDigest.claimsVerifyPass("Verify: PASS"));
-        assertTrue(SessionDigest.claimsVerifyPass("BUILD SUCCESS"));
+        assertTrue(SessionDigest.claimsVerifyPass("BUILD SUCCESS (mvn -o verify)"));
+        assertFalse(SessionDigest.claimsVerifyPass("BUILD SUCCESS"), "names no goal");
+        assertFalse(SessionDigest.claimsVerifyPass("mvn -o test: BUILD SUCCESS"));
         assertFalse(SessionDigest.claimsVerifyPass("verify: fail (FooTest)"));
         assertFalse(SessionDigest.claimsVerifyPass("verify: not run"));
         assertFalse(SessionDigest.claimsVerifyPass("Hooks: pre-commit passed, with no --no-verify. Conventions check passed"),
@@ -304,6 +306,74 @@ class SessionDigestTest {
 
         assertEquals(1, failed.path("mvnTest").asInt());
         assertEquals(1, editedSince.path("mvnTest").asInt());
+    }
+
+    @Test
+    void aPassingLockedVerifyBacksTheClaim(@TempDir Path dir) throws Exception {
+        JsonNode digest = digestOf(dir, call("t1", "Edit", "file_path", "/r/pom.xml"),
+                bash("t2", "scripts/syn build-run-locked verify -o -f pom.xml"), result("t2", false), report("verify: pass"));
+
+        assertEquals(1, digest.path("verifyPassed").asInt());
+        assertFalse(digest.path("claimWithoutVerify").asBoolean());
+    }
+
+    @Test
+    void aLockedTestRunIsOnlyATestRun(@TempDir Path dir) throws Exception {
+        JsonNode digest = digestOf(dir, bash("t1", "scripts/syn build-run-locked test -o -f pom.xml"), result("t1", false),
+                report("verify: pass"));
+
+        assertEquals(1, digest.path("mvnTest").asInt());
+        assertEquals(0, digest.path("verifyPassed").asInt());
+        assertTrue(digest.path("claimWithoutVerify").asBoolean());
+    }
+
+    @Test
+    void namingTheLockedCommandWithoutRunningItIsNoVerify(@TempDir Path dir) throws Exception {
+        JsonNode digest = digestOf(dir, bash("t1", "git grep build-run-locked -- verify"), result("t1", false));
+
+        assertEquals(0, digest.path("verifyPassed").asInt());
+    }
+
+    @Test
+    void anOwnLockedVerifyResultLineWithNoCallBehindItIsFlagged(@TempDir Path dir) throws Exception {
+        JsonNode digest = digestOf(dir, report("scripts/syn build-run-locked verify -o -f pom.xml passed"));
+
+        assertTrue(digest.path("claimWithoutVerify").asBoolean());
+    }
+
+    private static String stillRunning(String id, String text) {
+        return "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"" + id
+                + "\",\"content\":[{\"type\":\"text\",\"text\":\"" + text + "\"}]}]}}";
+    }
+
+    @Test
+    void aVerifyMovedToTheBackgroundIsNoPassUntilNotified(@TempDir Path dir) throws Exception {
+        String moved = "Command did not complete within its 120s timeout and was moved to the background (ID: b1).";
+        String notified = "{\"type\":\"user\",\"message\":{\"content\":\"<task-notification><tool-use-id>t1</tool-use-id>"
+                + "(exit code 0)</task-notification>\"}}";
+
+        JsonNode waiting = digestOf(dir, bash("t1", "mvn -o verify"), stillRunning("t1", moved), report("verify: pass"));
+        JsonNode manual = digestOf(dir, bash("t1", "mvn -o verify"),
+                stillRunning("t1", "Command was manually backgrounded by user with ID: b1."));
+        JsonNode done = digestOf(dir, bash("t1", "mvn -o verify"), stillRunning("t1", moved), notified, report("verify: pass"));
+
+        assertEquals(0, waiting.path("verifyPassed").asInt());
+        assertEquals(1, waiting.path("verifyBackground").asInt());
+        assertTrue(waiting.path("claimWithoutVerify").asBoolean());
+        assertEquals(0, manual.path("verifyPassed").asInt());
+        JsonNode after = digestOf(dir, bash("t1", "mvn -o verify"),
+                stillRunning("t1", "Command was moved to the background (ID: b1) after running for 180s."));
+        assertEquals(0, after.path("verifyPassed").asInt());
+        assertEquals(1, done.path("verifyPassed").asInt());
+        assertFalse(done.path("claimWithoutVerify").asBoolean());
+    }
+
+    @Test
+    void aShellBackgroundedVerifyIsNoPass(@TempDir Path dir) throws Exception {
+        JsonNode digest = digestOf(dir, bash("t1", "mvn -o verify > build.log 2>&1 &"), result("t1", false), report("verify: pass"));
+
+        assertEquals(0, digest.path("verifyPassed").asInt());
+        assertTrue(digest.path("claimWithoutVerify").asBoolean());
     }
 
     private static final String CONTEXT_TRANSCRIPT = """
