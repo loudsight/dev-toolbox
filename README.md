@@ -79,26 +79,30 @@ repository (`test -L kb`). Git in your project then sees only the link, so the s
    directory. Merge each `kb` file into the `kb` repository instead:
    `git show <start>:kb/<file> > ../base`, `git show kit/master:kb/<file> > ../theirs`, `git merge-file kb/<file> ../base ../theirs`
    (a file new in the release: `git show kit/master:kb/<file> > kb/<file>`).
+   `git diff --name-status <start> kit/master -- kb` lists the `kb` files the release changed or added.
    A file the kit removed or renamed stays in your project unless you remove or move it:
    `git diff --name-status --diff-filter=DR <start> kit/master` lists them.
    The files that conflict most:
    - the launcher `tools/syn/syn` and `tools/syn/pom.xml`: take the kit's, then re-apply only a change you can justify;
    - `.claude/settings.json`: merge by hand, keeping your hooks and adding the kit's new ones, as valid JSON;
    - `.syn/config.properties`: merge by hand, keeping your keys and adding the new ones. The kit sets
-     `worktree.branch=main`: set it to the branch you work on (unset means `master`), or `worktree-land` refuses;
+     `worktree.branch=master`: set it to the branch you work on (unset means `master`), or `worktree-land` refuses;
    - `.gitignore` and `.gitattributes`: keep yours and add the kit's lines. Without its `.syn/usage*` lines syn's usage
      counters show up as untracked files;
    - `.github/workflows/public-guard.yml`, if you copied it: take the kit's;
    - the plan template `kb/plans/*.template.md`: take the kit's, so that it matches `coord-check-plan`;
-   - `scripts/legacy-scripts.tsv`: merge by hand and recount; the ceiling may only fall, so a rise needs a dated reason line;
+   - `scripts/legacy-scripts.tsv`: keep yours; `script-check-ceiling` rewrites it after step 4, never edit it by hand;
+   - `scripts/myEnv.sh`: take the kit's, then restore your "Your toolchain" lines;
    - skills under `kb/skills` (merged as above) and the `docs/` pages: take the kit's, then re-apply local wording; keep your own
      plan and handover files;
-   - `scripts/INDEX.md`: never merge, regenerate it with `tools/syn/syn script-list-catalog --markdown`. This release series has no
+   - `scripts/INDEX.md`: never merge, regenerate it after step 4, so that it lists the new release's commands. This release series has no
      setting to leave individual commands out of it; check `CHANGELOG.md` for when that changes.
    - `AGENTS.md`: keep yours, copy over only rules you want.
 4. **Bump syn.** The version is `<syn.version>` in `tools/syn/pom.xml` (and the CI workflow's `SYN_VERSION`, if you copied it). Confirm
    the release is on Maven Central (for example `com/loudsight/syn-plugin-kit/<version>/syn-plugin-kit-<version>.pom`), then
-   `rm -rf tools/syn/.syn-cache && tools/syn/syn catalog`. Needs Java 25, Maven and network access.
+   `rm -rf tools/syn/.syn-cache && tools/syn/syn catalog`. Needs Java 25, Maven and network access. Then
+   `tools/syn/syn script-list-catalog --markdown`, and `tools/syn/syn script-check-ceiling --lower` to lock in a lower count
+   (if the check fails instead, `--raise "<reason>"`).
 5. **Verify**, quoting each result: `tools/syn/syn --list-plugins`, `kb-check-links`, `script-check-conventions`,
    `script-check-ceiling`, and `coord-check-plan <plan>` if you use the coordinator. If the conventions check names a setting
    (a limit, a path), read the command's `--help` and the changelog before changing it.
