@@ -37,8 +37,7 @@ import picocli.CommandLine.Parameters;
  * ({@link InProcess}).
  */
 @Command(name = "coord-land-row", mixinStandardHelpOptions = true,
-        description = "land a coordinator row's tree on the main branch, close the row and commit the kb — use when a worker's row "
-                + "is verified and ready to land",
+        description = "land a coordinator row's tree, close the row and commit the kb — use when a worker's row is verified and ready to land",
         footer = {"Example:", "  syn coord-land-row T-FOO --verify-line \"BUILD SUCCESS Tests run: 443, Failures: 0, Errors: 0\"",
             "  syn coord-land-row T-DOC --no-verify-claim \"docs only\" --evidence 12='read the diff'"})
 public final class CoordLandRow implements SynCommand {

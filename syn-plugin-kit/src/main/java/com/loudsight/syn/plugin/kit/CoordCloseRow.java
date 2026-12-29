@@ -86,7 +86,7 @@ public final class CoordCloseRow implements SynCommand {
     @Nullable String sha;
 
     @Option(names = "--external-repo", paramLabel = "OWNER/NAME", description = "With --sha: the row landed in another "
-            + "repo (a public kit); the sha is not looked up here, only checked to be 7-40 lowercase hex, and the sha "
+            + "repo (the kb, a public kit); the sha is not looked up here, only checked to be 7-40 lowercase hex, and the sha "
             + "cell and ledger line record OWNER/NAME@SHA")
     @Nullable String externalRepo;
 

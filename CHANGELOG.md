@@ -5,6 +5,13 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## Unreleased
 
+- **`coord-find-ledger`** (new, read-only): the tasks in a running instance's work ledger that a row name picks out. Same
+  `SYN_REMOTE_URL` and `AGENT_CLIENT_SECRET` as `coord-record-ledger`. No action needed.
+- **Launcher: a rebuild lays `.syn-cache/lib` and `plugins` out fresh.** Copied over the old cache, a newer release's jars sat beside
+  the older ones and syn could run the old version. Take the new `launcher/syn.tmpl`; until then delete `.syn-cache/` after a
+  version bump.
+- **`worktree-land` and `coord-land-row` purposes are within the 130-character default.** Once on a release with this, drop a
+  `conventions.purpose-max=140` added for them.
 - **`coord-close-row` no longer deletes `.syn-cache` files.** It removed every test-session cookie jar and every uncited
   deploy log over 14 days old, whichever row was closing. A repository that relied on that to prune them does it itself.
 - **`worktree-sweep` keeps a fresh unlanded tree recorded `done-unlanded`** until it has been idle for

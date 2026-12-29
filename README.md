@@ -57,18 +57,32 @@ For a repository that already uses an earlier [ai-dev-kit](https://github.com/lo
 have edited kit files. It needs only public GitHub and Maven Central. What each release changed is in [`CHANGELOG.md`](CHANGELOG.md);
 the kit's own changes are its merged pull requests and tags. Read both before merging.
 
-1. **Save your local modifications first.** `git status`, then find the kit commit or tag you started from and run
-   `git diff <start> -- AGENTS.md CLAUDE.md .claude .syn kb/skills docs scripts tools/syn` and `git log --oneline <start>..HEAD` over
-   the same paths. Keep them: `git branch kit-local-backup` (committing or stashing first) and `git diff <start> > ../kit-local.patch`.
-2. **Fetch the release.** `git remote add kit https://github.com/loudsight/ai-dev-kit.git` (once), `git fetch kit --tags`, and work
-   on a short-lived branch. If you copied files rather than cloned, compare per file with `git diff <start> kit/master -- <path>`.
+In the kit's own [layout](https://github.com/loudsight/ai-dev-kit/blob/master/docs/LAYOUT.md), `kb` is a symlink to a separate
+repository (`test -L kb`). Git in your project then sees only the link, so the steps below treat `kb` on its own.
+
+1. **Fetch the release.** `git remote add kit https://github.com/loudsight/ai-dev-kit.git` (once) and `git fetch kit --tags`. This
+   comes first: until then git does not know the kit's commits and tags, and answers `bad revision`.
+2. **Save your local modifications.** Commit them (`git status` in the project, and `git -C kb status`), then find the kit commit or
+   tag you started from and run `git diff <start> -- AGENTS.md CLAUDE.md .claude .syn docs scripts tools/syn` and
+   `git log --oneline <start>..HEAD` over the same paths. Keep them: `git branch kit-local-backup` and
+   `git diff <start> -- <the same paths> > ../kit-local.patch`. Your edits to `kb/skills` are in the `kb` repository, which that diff
+   does not show: find them with `git -C kb log -- skills`, or compare a file with the kit's by
+   `git show <start>:kb/skills/<file> | diff - kb/skills/<file>`; back them up with `git -C kb branch kit-local-backup`.
+   Then work on a short-lived branch, in both repositories (`git switch -c kit-upgrade`, `git -C kb switch -c kit-upgrade`).
+   If `kb` is a plain directory in your project, add `kb/skills` to the paths above and ignore the `git -C kb` commands.
 3. **Decide per file**, by `git checkout kit/master -- <path>` (take the kit's), keeping yours, or `git merge-file` /
-   `git cherry-pick -n` (merge by hand). The files that conflict most:
+   `git cherry-pick -n` (merge by hand).
+   **Never run these on a path under a `kb` symlink**, nor cherry-pick a commit that touches one: git replaces the link with a plain
+   directory. Merge each `kb` file into the `kb` repository instead:
+   `git show <start>:kb/<file> > ../base`, `git show kit/master:kb/<file> > ../theirs`, `git merge-file kb/<file> ../base ../theirs`
+   (a file new in the release: `git show kit/master:kb/<file> > kb/<file>`).
+   The files that conflict most:
    - the launcher `tools/syn/syn` and `tools/syn/pom.xml`: take the kit's, then re-apply only a change you can justify;
    - `.claude/settings.json`: merge by hand, keeping your hooks and adding the kit's new ones, as valid JSON;
    - `.syn/config.properties`: merge by hand, keeping your keys and adding the new ones;
    - `scripts/legacy-scripts.tsv`: merge by hand and recount; the ceiling may only fall, so a rise needs a dated reason line;
-   - skills under `kb/skills` and the `docs/` pages: take the kit's, then re-apply local wording; keep your own plan and handover files;
+   - skills under `kb/skills` (merged as above) and the `docs/` pages: take the kit's, then re-apply local wording; keep your own
+     plan and handover files;
    - `scripts/INDEX.md`: never merge, regenerate it with `tools/syn/syn script-list-catalog --markdown`. This release series has no
      setting to leave individual commands out of it; check `CHANGELOG.md` for when that changes.
    - `AGENTS.md`: keep yours, copy over only rules you want.
@@ -82,7 +96,10 @@ the kit's own changes are its merged pull requests and tags. Read both before me
    `isolation: "worktree"`, have it commit something small, check `git worktree list`, and land it with `syn worktree-land`.
    That Claude Code fires `WorktreeRemove` itself (and in `claude -p`) is unproven: after a round check `git worktree list`, and if
    trees linger run `syn worktree-sweep`.
-7. **Roll back** by abandoning the branch, `rm -rf tools/syn/.syn-cache` and re-running `tools/syn/syn catalog` on the old pin;
-   your edits are in `kit-local-backup` and the patch.
+7. **Roll back.** `git checkout kit/master -- <path>` and `git cherry-pick -n` stage what they change, and staged files follow you
+   to another branch. So commit everything on `kit-upgrade` first (`git add` the paths you touched, `git commit`; the same in `kb`),
+   then `git switch <your branch>` and `git -C kb switch <your kb branch>`, `rm -rf tools/syn/.syn-cache` and re-run
+   `tools/syn/syn catalog` on the old pin. Your edits are on your branches, `kit-local-backup` and the patch; delete `kit-upgrade`
+   with `git branch -D` when you no longer want it.
 
 Java 25. Build: `mvn verify`.

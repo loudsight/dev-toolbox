@@ -26,7 +26,7 @@ import picocli.CommandLine.Parameters;
  * {@code <worktree.root>/.land-claims.tsv} when the tree lands. The logic is {@link TreeLanding}.
  */
 @Command(name = "worktree-land", mixinStandardHelpOptions = true,
-        description = "rebase a parallel-work tree onto the main branch and fast-forward the main tree to it — use when a tree's verified work is ready to land",
+        description = "rebase a parallel-work tree onto the main branch and fast-forward the main tree — use when its verified work is ready",
         footer = {"Example: syn worktree-land /path/to/wt/smoke/<tree> --verify-line \"BUILD SUCCESS Tests run: 443, Failures: 0, Errors: 0\"",
                 "         syn worktree-land /path/to/wt/docs/<tree> --no-verify-claim \"docs-only change, no code\"",
                 "Requires the worker's quoted `mvn -o verify` result line (--verify-line) or, for a non-code change, --no-verify-claim REASON.",

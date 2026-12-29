@@ -197,6 +197,32 @@ class SyncCheckTest {
     }
 
     @Test
+    void withSiblingLibraryClonesALibraryOffItsPinIsReportedBeforeASync(@TempDir Path temp) throws IOException {
+        Path lib = Files.createDirectory(temp.resolve("lib"));
+        git(lib, "init", "-q", "--initial-branch=master");
+        git(lib, "commit", "-q", "--allow-empty", "-m", "pinned");
+        String pinned = Cmd.of("git", "rev-parse", "HEAD").dir(lib).capture().stdout().strip();
+        Path origin = Files.createDirectory(temp.resolve("origin.git"));
+        git(origin, "init", "--bare", "-q", "--initial-branch=master");
+        Path here = Files.createDirectory(temp.resolve("here"));
+        git(here, "init", "-q", "--initial-branch=master");
+        Files.createDirectory(here.resolve(".syn"));
+        Files.writeString(here.resolve(".syn/config.properties"), "worktree.layout=repos\n");
+        Files.writeString(here.resolve(".syn/repos.tsv"), "lib\t" + lib.toUri() + "\t" + pinned + "\n");
+        git(here, "add", ".syn");
+        git(here, "commit", "-q", "-m", "one");
+        git(here, "remote", "add", "origin", origin.toString());
+        git(here, "push", "-q", "origin", "HEAD:master");
+
+        assertEquals(List.of(), SyncCheck.warningBeforeSync(here, Set.of(), "master"), "library at its pin");
+
+        git(lib, "commit", "-q", "--allow-empty", "-m", "past the pin");
+        List<String> moved = SyncCheck.warningBeforeSync(here, Set.of(), "master");
+
+        assertTrue(moved.stream().anyMatch(line -> line.contains("../lib")), moved.toString());
+    }
+
+    @Test
     void beforeASyncAnUnreadableOriginIsReportedNotSilentlyTreatedAsInSync(@TempDir Path temp) throws IOException {
         git(temp, "init", "-q", "--initial-branch=master");
         Files.writeString(temp.resolve("a.txt"), "x\n");

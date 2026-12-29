@@ -27,4 +27,5 @@ com.loudsight.syn.plugin.kit.CoordRoundEnd
 com.loudsight.syn.plugin.kit.CoordReviewPrevious
 com.loudsight.syn.plugin.kit.CoordRecordLedger
 com.loudsight.syn.plugin.kit.CoordExportLedger
+com.loudsight.syn.plugin.kit.CoordFindLedger
 com.loudsight.syn.plugin.kit.CoordImportLedger
