@@ -23,7 +23,7 @@ class ContentHasherTest {
         Files.writeString(file, content);
     }
 
-    /** The algorithm auto-agent's ModuleContentHasher uses, spelled out independently: path, NUL, bytes, per sorted file. */
+    /** The hashing algorithm, spelled out independently: path, NUL, bytes, per sorted file. */
     @Test
     void digestsSortedRelativePathsNulAndBytes(@TempDir Path root) throws IOException, NoSuchAlgorithmException {
         write(root.resolve("m/b.txt"), "second");

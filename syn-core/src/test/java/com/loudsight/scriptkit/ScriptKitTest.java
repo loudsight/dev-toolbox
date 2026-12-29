@@ -90,7 +90,7 @@ class ScriptKitTest {
     @Test
     void theLibraryHoldsOnlyShellPythonAndMjsScriptsDirectlyUnderScripts(@TempDir Path root) throws Exception {
         Files.createDirectories(root.resolve("scripts/java"));
-        Files.createDirectories(root.resolve("build/automation/auto-agent/src/main/scripts"));
+        Files.createDirectories(root.resolve("build/automation/old-tool/src/main/scripts"));
         Files.writeString(root.resolve("scripts/myEnv.sh"), "# exempt\n");
         Files.createDirectories(root.resolve(".syn"));
         Files.writeString(root.resolve(".syn/config.properties"), "catalog.script-exempt=scripts/myEnv.sh\n");
@@ -99,7 +99,7 @@ class ScriptKitTest {
         Files.writeString(root.resolve("scripts/Thing.java"), "// not a library script any more\n");
         Files.writeString(root.resolve("scripts/java/Old.java"), "// a removed jx directory\n");
         Files.writeString(root.resolve("scripts/java/old.sh"), "# a removed jx directory\n");
-        Files.writeString(root.resolve("build/automation/auto-agent/src/main/scripts/c-go.sh"), "# a removed directory\n");
+        Files.writeString(root.resolve("build/automation/old-tool/src/main/scripts/c-go.sh"), "# a removed directory\n");
         Files.writeString(root.resolve("scripts/notes.md"), "not a script");
 
         assertEquals(List.of("scripts/b-run-thing.sh", "scripts/a-do-it.py"), ScriptLibrary.load(root).files());
