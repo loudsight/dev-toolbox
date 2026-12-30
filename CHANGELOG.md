@@ -20,7 +20,8 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 - **`session-clean-scratch` sizes are what the files occupy on disk** (`du -sk`), and **`session-list-open` also lists
   ended sessions that still hold temp files**, with their size (`--json`: `tempBytes`). No action needed.
 - **`coord-find-ledger`** (new, read-only): the tasks in a running instance's work ledger that a row name picks out. Same
-  `SYN_REMOTE_URL` and `AGENT_CLIENT_SECRET` as `coord-record-ledger`. No action needed.
+  `SYN_REMOTE_URL` and `AGENT_CLIENT_SECRET` as `coord-record-ledger`. Each line also carries the task's class, tags,
+  dependencies and status after the holder. No action needed.
 - **Launcher: a rebuild lays `.syn-cache/lib` and `plugins` out fresh.** Copied over the old cache, a newer release's jars sat beside
   the older ones and syn could run the old version. Take the new `launcher/syn.tmpl`; until then delete `.syn-cache/` after a
   version bump.

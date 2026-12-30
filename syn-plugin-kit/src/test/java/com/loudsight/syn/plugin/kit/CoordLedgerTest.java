@@ -233,11 +233,23 @@ class CoordLedgerTest {
         Result found = Fixtures.run(new CoordFindLedger(environment), root, "T-A");
 
         assertEquals(0, found.exit(), found.stderr());
-        assertEquals("task-1\tT-A: fix it", found.stdout().stripTrailing());
+        assertEquals("task-1\tT-A: fix it\t\tbug\ta,b\t\tready", found.stdout().stripTrailing());
         assertTrue(requests.contains("/api/rpc/ledger.find {\"row\":\"T-A\"}"), requests.toString());
 
         values.put("find", List.of());
         assertEquals(1, Fixtures.run(new CoordFindLedger(environment), root, "T-B").exit());
+    }
+
+    @Test
+    void findPrintsEachMatchsClassTagsDepsAndStatus(@TempDir Path root) throws Exception {
+        values.put("find", List.of(Map.of("id", "task-1", "title", "T-A", "holder", "you")));
+        values.put("detail", Map.of("taskClass", "bug", "tags", "a,b", "deps", "T-B\nT-C", "status", "ready"));
+
+        Result found = Fixtures.run(new CoordFindLedger(environment), root, "T-A");
+
+        assertEquals(0, found.exit(), found.stderr());
+        assertEquals("task-1\tT-A\tyou\tbug\ta,b\tT-B T-C\tready", found.stdout().stripTrailing());
+        assertTrue(requests.contains("/api/rpc/ledger.detail {\"taskId\":\"task-1\"}"), requests.toString());
     }
 
     @Test
