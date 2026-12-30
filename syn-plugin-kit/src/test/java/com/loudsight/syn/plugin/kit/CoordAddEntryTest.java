@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.loudsight.syn.core.coord.CoordPlan;
+import com.loudsight.syn.core.coord.BacklogCap;
 import com.loudsight.scriptkit.Cmd;
 import com.loudsight.syn.plugin.kit.Fixtures.Result;
 import com.loudsight.syn.core.coord.GitRunner;
@@ -120,6 +122,40 @@ private static final String PARKED = "- [ ] PARKED T-NEW: fix it, names no class
 
         assertEquals(2, malformed.exit(), malformed.stderr());
         assertTrue(malformed.stderr().contains("malformed setting"), malformed.stderr());
+    }
+
+    private static void cap(Path root, int cap) throws IOException {
+        Fixtures.write(root.resolve(".syn/config.properties"), "coord.backlog.cap=" + cap + "\n");
+    }
+
+    @Test
+    void anAddOrAParkedItemOverTheBacklogCapWritesNothing(@TempDir Path root) throws Exception {
+        Path plan = setUp(root);
+        String before = text(plan);
+        int entries = BacklogCap.count(CoordPlan.parse(before));
+        cap(root, entries);
+        Fixtures.write(root.resolve("backlog-cap.tsv"), "date\tcount\n2026-11-01\t0\n");
+
+        for (List<String> args : List.of(tagged(plan, "--apply"), parkArgs(plan, "--apply"))) {
+            Result result = add(root, args);
+
+            assertEquals(4, result.exit(), result.stdout());
+            assertTrue(result.stderr().contains("close or merge an item first"), result.stderr());
+        }
+        assertEquals(before, text(plan));
+        assertFalse(Files.exists(root.resolve("coordinator-backlog.md")));
+        assertFalse(Files.exists(root.resolve("entries/T-NEW.md")));
+    }
+
+    @Test
+    void anAddThatReachesTheBacklogCapIsAllowedAndRecordsIt(@TempDir Path root) throws Exception {
+        Path plan = setUp(root);
+        cap(root, BacklogCap.count(CoordPlan.parse(text(plan))) + 1);
+
+        Result result = add(root, tagged(plan, "--apply"));
+
+        assertEquals(0, result.exit(), result.stderr());
+        assertTrue(Files.exists(root.resolve("backlog-cap.tsv")));
     }
 
     @Test

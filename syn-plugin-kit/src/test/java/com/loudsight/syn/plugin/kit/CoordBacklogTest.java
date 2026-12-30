@@ -228,6 +228,82 @@ class CoordBacklogTest {
         assertTrue(dirty.stderr().contains("uncommitted"), dirty.stderr());
     }
 
+    /** The plan holds 2 Open items and 4 rows: 6 entries. */
+    private void cap(int cap) throws IOException {
+        Fixtures.write(root.resolve(".syn/config.properties"), "coord.backlog.cap=" + cap + "\n");
+    }
+
+    private Path latch() {
+        return root.resolve("plans/backlog-cap.tsv");
+    }
+
+    @Test
+    void addsAreFreeWhileTheBacklogHasNeverBeenBelowTheCap() throws Exception {
+        cap(5);
+
+        for (String item : List.of("one", "two")) {
+            Result result = run(new CoordAddItem(), item, "--apply");
+
+            assertEquals(0, result.exit(), result.stderr());
+        }
+        assertFalse(Files.exists(latch()));
+    }
+
+    @Test
+    void onceBelowTheCapAnAddMayReachItButNotPassIt() throws Exception {
+        cap(8);
+
+        assertEquals(0, run(new CoordAddItem(), "seventh", "--apply").exit());
+        assertEquals("date\tcount\n2026-11-20\t6\n", text(latch()));
+        assertEquals(0, run(new CoordAddItem(), "eighth", "--apply").exit());
+        String full = text(backlog);
+        Result ninth = run(new CoordAddItem(), "ninth", "--apply");
+        Result live = run(new CoordAddItem(), "[owner] ninth", "--live");
+
+        assertEquals(1, ninth.exit(), ninth.stdout());
+        assertTrue(ninth.stderr().contains("this add would leave 9 (cap 8"), ninth.stderr());
+        assertTrue(ninth.stderr().contains("close or merge an item first"), ninth.stderr());
+        assertEquals(1, live.exit(), live.stdout());
+        assertEquals(full, text(backlog));
+        assertEquals(PLAN, text(plan));
+    }
+
+    @Test
+    void theRecordedStateRefusesWhenTheCountIsNoLongerBelowTheCap() throws Exception {
+        cap(5);
+        Fixtures.write(latch(), "date\tcount\n2026-11-01\t4\n");
+
+        Result result = run(new CoordAddItem(), "one more", "--apply");
+
+        assertEquals(1, result.exit(), result.stdout());
+        assertFalse(Files.exists(backlog));
+    }
+
+    @Test
+    void aDryRunRecordsNothing() throws Exception {
+        cap(8);
+
+        assertEquals(0, run(new CoordAddItem(), "seventh").exit());
+
+        assertFalse(Files.exists(latch()));
+    }
+
+    @Test
+    void commitKbCommitsTheRecordedStateWithTheItem() throws Exception {
+        cap(8);
+        Path kb = root.resolve("plans");
+        git(kb, "init", "-q", "-b", "master");
+        git(kb, "config", "user.name", "t");
+        git(kb, "config", "user.email", "t@t");
+        git(kb, "add", "coordinator-plan.md");
+        git(kb, "commit", "-q", "-m", "plan");
+
+        Result result = run(new CoordAddItem(), "seventh", "--apply", "--commit-kb");
+
+        assertEquals(0, result.exit(), result.stderr());
+        assertEquals("backlog-cap.tsv\ncoordinator-backlog.md", git(kb, "show", "--name-only", "--format=", "HEAD"));
+    }
+
     private static String git(Path dir, String... args) {
         List<String> command = new ArrayList<>(List.of("git", "-C", dir.toString()));
         command.addAll(List.of(args));

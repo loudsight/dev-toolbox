@@ -5,6 +5,10 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## Unreleased
 
+- **Backlog cap, optional: `coord.backlog.cap`.** The count is the checkbox Open items and table rows of the coordinator
+  plan and backlog together. Once it has been below the cap, `coord-add-item` and `coord-add-entry` refuse an add that
+  would leave more than the cap, and record that state in `backlog-cap.tsv` beside the plan (commit it; `--commit-kb`
+  does). No action needed: unset means no cap.
 - **The coordinator plan's 12-column table is no longer read.** Every row is a pointer row with an `entry` column naming
   `entries/<ID>.md`, which holds the goal, verify, next action and why. A plan without that column is refused, saying
   the column is required. `coord-add-entry` no longer takes `--tree`, `coord-land-row` now requires it,
