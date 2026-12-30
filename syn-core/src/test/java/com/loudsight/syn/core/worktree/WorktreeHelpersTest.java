@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.loudsight.scriptkit.Cmd;
@@ -247,5 +248,13 @@ class WorktreeHelpersTest {
         assertEquals(root.resolve("here"), Worktrees.sandboxOf(tree.resolve("lib"), root));
         assertNull(Worktrees.sandboxOf(main, root));
         assertEquals(List.of("lib"), Worktrees.submodulePaths(tree));
+    }
+
+    @Test
+    void aFailedGitCommandSaysWhichAndWhatItPrinted() {
+        RuntimeException failed = assertThrows(RuntimeException.class, () -> Worktrees.git(main, "commit", "-m", "nothing"));
+
+        String message = String.valueOf(failed.getMessage());
+        assertTrue(message.contains("commit -m nothing") && message.contains("nothing to commit"), message);
     }
 }

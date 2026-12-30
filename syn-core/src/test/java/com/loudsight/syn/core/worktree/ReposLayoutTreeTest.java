@@ -200,23 +200,6 @@ class ReposLayoutTreeTest {
     }
 
     @Test
-    void landSaysWhyARenamedLibraryWithNewCommitsCannotLandAndChangesNothing() throws IOException {
-        Path tree = create("renamed");
-        commitFile(tree.resolveSibling("alpha"), "change.txt", "from the tree");
-        renameAlphaRow(tree);
-        String appHead = git(main, "rev-parse", "main");
-        String libraryHead = git(alpha, "rev-parse", "main");
-
-        Result refused = land(tree);
-
-        assertEquals(1, refused.exit());
-        assertTrue(refused.stderr().contains("alpha") && refused.stderr().contains("no row")
-                && refused.stderr().contains("renamed"), refused.stderr());
-        assertEquals(appHead, git(main, "rev-parse", "main"));
-        assertEquals(libraryHead, git(alpha, "rev-parse", "main"));
-    }
-
-    @Test
     void landTakesARenameWhoseOldLibraryCommitsAreAlreadyOnItsBranch() throws IOException {
         Path tree = create("renamedMerged");
         commitFile(alpha, "merged.txt", "merged elsewhere");
@@ -270,6 +253,103 @@ class ReposLayoutTreeTest {
             List<String> names = archives.map(file -> String.valueOf(file.getFileName())).toList();
             assertTrue(names.contains("alpha.bundle") && names.contains("beta.bundle"), names.toString());
         }
+    }
+
+    /** Rewrites the tree's manifest and commits it, as the change that renames, adds or removes a library does. */
+    private static void commitManifest(Path tree, String from, String to) throws IOException {
+        String text = Files.readString(tree.resolve(MANIFEST)).replaceAll("(?m)^" + from + "\n", to);
+        commitFile(tree, MANIFEST, text);
+    }
+
+    @Test
+    void landCarriesARenamedLibrarysCommitsToItsNewRow() throws IOException {
+        Path tree = create("rename");
+        Path library = tree.resolveSibling("alpha");
+        commitFile(library, "change.txt", "renamed inside");
+        commitManifest(tree, "alpha\t.*", row("gamma", library));
+
+        Result landed = land(tree);
+
+        assertEquals(0, landed.exit(), landed.stderr());
+        assertEquals(git(alpha, "rev-parse", "main"), pin(main, "gamma"));
+        assertTrue(Files.exists(alpha.resolve("change.txt")));
+        assertFalse(RepoManifest.at(main, "main", MANIFEST).containsKey("alpha"));
+        assertTrue(landed.stdout().contains("gamma"), landed.stdout());
+    }
+
+    @Test
+    void landLeavesARenamedLibraryToTheCheckoutOfItsNewNameThatHasItsCommits() throws IOException {
+        Path tree = create("moved");
+        Path library = tree.resolveSibling("alpha");
+        commitFile(library, "change.txt", "before the rename");
+        git(workspace.resolve("repos"), "clone", "-q", alpha.toString(), "gamma");
+        Path gamma = workspace.resolve("repos/gamma");
+        identity(gamma);
+        git(gamma, "pull", "-q", "--ff-only", library.toString(), "HEAD");
+        git(gamma, "worktree", "add", "-q", "--detach", tree.resolveSibling("gamma").toString());
+        commitManifest(tree, "alpha\t.*", row("gamma", gamma));
+
+        Result landed = land(tree);
+
+        assertEquals(0, landed.exit(), landed.stderr());
+        assertEquals(git(gamma, "rev-parse", "main"), pin(main, "gamma"));
+    }
+
+    @Test
+    void landSaysWhyWhenALibraryWithCommitsHasNoRowAnyMore() throws IOException {
+        Path tree = create("removed");
+        commitFile(tree.resolveSibling("alpha"), "change.txt", "work");
+        commitManifest(tree, "alpha\t.*", "");
+        String appHead = git(main, "rev-parse", "main");
+
+        Result refused = land(tree);
+
+        assertEquals(1, refused.exit());
+        assertTrue(refused.stderr().contains("alpha") && refused.stderr().contains("no row"), refused.stderr());
+        assertEquals(appHead, git(main, "rev-parse", "main"));
+    }
+
+    @Test
+    void landTakesARemovedRowWhoseLibraryCommitsAreAlreadyOnItsBranch() throws IOException {
+        Path tree = create("removedMerged");
+        commitFile(alpha, "merged.txt", "merged elsewhere");
+        git(tree.resolveSibling("alpha"), "checkout", "-q", "--detach", "main");
+        commitManifest(tree, "alpha\t.*", "");
+
+        Result landed = land(tree);
+
+        assertEquals(0, landed.exit(), landed.stderr());
+        assertFalse(RepoManifest.at(main, "main", MANIFEST).containsKey("alpha"));
+    }
+
+    @Test
+    void landLandsALibraryTheTreeAdds() throws IOException {
+        Path gamma = library("gamma");
+        Path tree = create("added");
+        Path checkout = tree.resolveSibling("gamma");
+        git(gamma, "worktree", "add", "-q", "--detach", checkout.toString());
+        String added = row("gamma", gamma);
+        commitFile(checkout, "change.txt", "work");
+        commitFile(tree, MANIFEST, Files.readString(tree.resolve(MANIFEST)) + added);
+
+        Result landed = land(tree);
+
+        assertEquals(0, landed.exit(), landed.stderr());
+        assertEquals(git(gamma, "rev-parse", "main"), pin(main, "gamma"));
+        assertTrue(Files.exists(gamma.resolve("change.txt")));
+    }
+
+    @Test
+    void landMovesTheOtherLibraryCheckoutsToThePinsItLandsOn() throws IOException {
+        Path tree = create("others");
+        commitFile(beta, "newer.txt", "landed by another tree");
+        commitFile(main, MANIFEST, "# pins\n" + row("alpha", alpha) + row("beta", beta));
+        commitFile(tree.resolveSibling("alpha"), "change.txt", "work");
+
+        Result landed = land(tree);
+
+        assertEquals(0, landed.exit(), landed.stderr());
+        assertEquals(pin(main, "beta"), git(tree.resolveSibling("beta"), "rev-parse", "HEAD"));
     }
 
     @Test

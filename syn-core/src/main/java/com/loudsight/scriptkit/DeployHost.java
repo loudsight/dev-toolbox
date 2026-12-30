@@ -146,7 +146,7 @@ public final class DeployHost {
         return build(false, command);
     }
 
-    /** As {@link #ssh}, with the agent forwarded ({@code -A}), which anything running syn deploy-run needs. */
+    /** As {@link #ssh}, with the agent forwarded ({@code -A}). Running syn deploy-run does not need it. */
     public static Cmd sshWithAgent(String... command) {
         return build(true, command);
     }
