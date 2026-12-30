@@ -107,9 +107,4 @@ public final class TagEnvironment implements CoordPlanLint.Environment {
     public boolean onOrigin(String sha) {
         return base.onOrigin(sha);
     }
-
-    @Override
-    public boolean treeExists(String tree) {
-        return base.treeExists(tree);
-    }
 }

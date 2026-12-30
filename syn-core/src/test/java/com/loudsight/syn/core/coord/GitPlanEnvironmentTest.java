@@ -49,7 +49,6 @@ class GitPlanEnvironmentTest {
         assertTrue(onMain.onOrigin(pushed));
         assertFalse(onMain.onOrigin(local));
         assertTrue(onMain.commitExists(local));
-        assertTrue(onMain.treeExists("repo"));
 
         GitPlanEnvironment defaultBranch = new GitPlanEnvironment(repo, root);
         assertFalse(defaultBranch.hasOrigin(), "origin/master does not exist in this repo");

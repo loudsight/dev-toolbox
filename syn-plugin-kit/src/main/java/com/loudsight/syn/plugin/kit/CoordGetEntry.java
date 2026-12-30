@@ -2,6 +2,8 @@ package com.loudsight.syn.plugin.kit;
 
 import com.loudsight.syn.core.SynConfig;
 import com.loudsight.syn.core.coord.CoordPlan;
+import com.loudsight.syn.core.coord.CoordPlanLint;
+import com.loudsight.syn.core.coord.CoordRowClose;
 import com.loudsight.syn.core.coord.CoordSettings;
 import com.loudsight.syn.core.coord.GitPlanEnvironment;
 import com.loudsight.syn.core.coord.LedgerFile;
@@ -29,7 +31,7 @@ import picocli.CommandLine.Parameters;
  * Shows one coordinator-plan entry with its tags resolved ({@link EntryView}): the class with its latest start, each
  * served objective id with its kind, status, title and outcome flag, each blocking row with its current status, and
  * the {@code coord-check-plan} findings that concern the row. Exits 1 for an unknown row id, 2 when the plan is
- * missing or a {@code coord.*} setting is malformed. {@code --json} is syn's global flag. Read-only.
+ * missing or has no {@code entry} column, or a {@code coord.*} setting is malformed. {@code --json} is syn's global flag. Read-only.
  */
 @Command(name = "coord-get-entry", mixinStandardHelpOptions = true,
         description = "show one coordinator-plan entry with its tags resolved and lint findings — use when "
@@ -92,7 +94,14 @@ public final class CoordGetEntry implements SynCommand {
 
     private int show(Context context, Path file, String content, TagEnvironment environment) {
         String rowId = id == null ? "" : id;
-        Optional<EntryView> view = EntryView.find(CoordPlan.parse(content), rowId, environment,
+        CoordPlan parsed = CoordPlan.parse(content);
+        try {
+            CoordPlanLint.requireEntryColumn(parsed);
+        } catch (CoordRowClose.Refusal e) {
+            context.out().errorln(NAME + ": " + e.getMessage());
+            return ExitCodes.USAGE;
+        }
+        Optional<EntryView> view = EntryView.find(parsed, rowId, environment,
                 file.toAbsolutePath().getParent());
         if (view.isEmpty()) {
             context.out().errorln(NAME + ": no row " + rowId + " in " + file);

@@ -26,9 +26,9 @@ import tools.jackson.databind.json.JsonMapper;
 class CoordAddEntryTest {
 
     private static final String TODAY = "2026-11-20";
-    private static final String NEW_ROW = "| T-NEW | [handed-over] fix a \\| b | - | ready | - | mvn | - | obj-revenue | enabler | "
-            + "owner 2026-11-20 | mod-a, kb, host:dev | - |";
-    private static final String PARKED = "- [ ] PARKED T-NEW: fix it, names no class "
+private static final String NEW_ROW = "| T-NEW | ready | enabler | obj-revenue | mod-a, kb, host:dev | - | - | "
+        + "[handed-over] fix a \\| b | entries/T-NEW.md |";
+private static final String PARKED = "- [ ] PARKED T-NEW: fix it, names no class "
             + "(source: coord-add-entry; 2026-11-20)";
 
     private static String fixture(String name) throws IOException {
@@ -42,7 +42,7 @@ class CoordAddEntryTest {
         Fixtures.write(root.resolve("kb/PROJECT_OBJECTIVES.md"), fixture("tags/objectives.md"));
         Fixtures.write(root.resolve("kb/PROJECT_ROADMAP.md"), fixture("tags/roadmap.md"));
         Files.createDirectories(root.resolve("mod-a"));
-        return Fixtures.write(root.resolve("plan.md"), fixture(planFixture));
+        return Fixtures.entries(Fixtures.write(root.resolve("plan.md"), fixture(planFixture)));
     }
 
     private static Path setUp(Path root) throws IOException {
@@ -255,23 +255,24 @@ class CoordAddEntryTest {
         Result result = add(root, args);
 
         assertEquals(0, result.exit(), result.stderr());
-        assertTrue(text(plan).contains("| T-NEW | fix it |"), text(plan));
+        assertTrue(text(plan).contains("| fix it | entries/T-NEW.md |"), text(plan));
     }
 
     @Test
     void aRowThatARowOfThePlanIsBlockedByNeedsNoHandOverMark(@TempDir Path root) throws Exception {
         Path plan = setUp(root);
-        String waiting = "| T-W | wait | - | blocked | - | mvn | - | none | tooling | - | - | T-NEW |";
+        String waiting = "| T-W | blocked | tooling | none | - | T-NEW | - | wait | entries/T-W.md |";
         List<String> lines = new ArrayList<>(text(plan).lines().toList());
         lines.add(14, waiting);
         Files.writeString(plan, String.join("\n", lines) + "\n", StandardCharsets.UTF_8);
+        Fixtures.entries(plan);
         List<String> args = tagged(plan, "--apply");
         args.set(args.indexOf("[handed-over] fix a | b"), "fix it");
 
         Result result = add(root, args);
 
         assertEquals(0, result.exit(), result.stderr());
-        assertTrue(text(plan).contains("| T-NEW | fix it |"), text(plan));
+        assertTrue(text(plan).contains("| fix it | entries/T-NEW.md |"), text(plan));
     }
 
     @Test
@@ -345,7 +346,7 @@ class CoordAddEntryTest {
         Result result = add(root, tagged(plan, "--apply"));
 
         assertEquals(4, result.exit(), result.stderr());
-        assertTrue(result.stderr().contains("lacks serves, class, why, modules, blocked-by"), result.stderr());
+        assertTrue(result.stderr().contains("lacks serves, class, modules, blocked-by"), result.stderr());
         assertTrue(result.stderr().contains("migrates the header"), result.stderr());
         assertArrayEquals(before, Files.readAllBytes(plan));
     }
@@ -454,9 +455,6 @@ class CoordAddEntryTest {
         assertEquals(4, refused.exit());
     }
 
-    private static final String POINTER_ROW = "| T-NEW | ready | enabler | obj-revenue | mod-a, kb, host:dev | - | - | "
-            + "[handed-over] fix a \\| b | entries/T-NEW.md |";
-
     private static String validEntry(String id) {
         return "# " + id + "\n\n## Goal\n\ng\n\n## Verify\n\nv\n\n## Next action\n\nn\n\n## Why\n\n-\n";
     }
@@ -483,7 +481,7 @@ class CoordAddEntryTest {
         Result applied = add(root, tagged(plan, "--next-action", "dispatch it", "--apply"));
 
         assertEquals(0, applied.exit(), applied.stderr());
-        assertTrue(text(plan).lines().toList().contains(POINTER_ROW), text(plan));
+        assertTrue(text(plan).lines().toList().contains(NEW_ROW), text(plan));
         assertEquals("""
                 # T-NEW
 
@@ -579,17 +577,6 @@ class CoordAddEntryTest {
     }
 
     @Test
-    void aLegacyTableWritesNoEntryFile(@TempDir Path root) throws Exception {
-        Path plan = setUp(root);
-
-        Result result = add(root, tagged(plan, "--apply"));
-
-        assertEquals(0, result.exit(), result.stderr());
-        assertFalse(Files.exists(root.resolve("entries")));
-        assertFalse(result.stdout().contains("entry file"), result.stdout());
-    }
-
-    @Test
     void lintReportsAMissingEntryAnOrphanAndAMissingSection(@TempDir Path root) throws Exception {
         Path plan = pointerSetUp(root);
         Files.delete(root.resolve("entries/T-L.md"));
@@ -607,7 +594,7 @@ class CoordAddEntryTest {
     }
 
     @Test
-    void commitKbCommitsOnlyThePlanAndNeverPushes(@TempDir Path root) throws Exception {
+    void commitKbCommitsOnlyThePlanAndItsEntryAndNeverPushes(@TempDir Path root) throws Exception {
         Path plan = committedPlan(root);
         Path kb = root.resolve("kbrepo");
         Fixtures.write(kb.resolve("other.md"), "staged elsewhere\n");
@@ -623,7 +610,8 @@ class CoordAddEntryTest {
 
         assertEquals(0, result.exit(), result.stderr());
         assertTrue(result.stdout().contains("kb: committed "), result.stdout());
-        assertEquals("plans/coordinator-plan.md", git(kb, "show", "--name-only", "--format=", "HEAD"));
+        assertEquals("plans/coordinator-plan.md\nplans/entries/T-NEW.md",
+                git(kb, "show", "--name-only", "--format=", "HEAD"));
         assertEquals("coordinator-plan: add T-NEW", git(kb, "log", "-1", "--format=%s"));
         assertEquals("A  other.md", git(kb, "status", "--porcelain"));
         assertFalse(calls.stream().anyMatch(call -> call.contains("push")), calls.toString());

@@ -1,5 +1,5 @@
-| id | goal | tree | status | sha | verify | next action | serves | class |
-|---|---|---|---|---|---|---|---|---|
-| T-SHORT | legacy row ends at next action | - | landed | `abc1234` | mvn | none |
-| T-SHORTER | shorter than next action | - | landed | `abc1234` | mvn |
-| T-LONG | one cell too many | - | ready | - | mvn | dispatch | none | tooling | extra |
+| id | status | class | serves | sha | title | entry |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-FULL | landed | - | - | `abc1234` | a cell for every column | entries/T-FULL.md |
+| T-SHORTER | landed | - | - | `abc1234` | no entry cell |
+| T-LONG | ready | tooling | none | - | one cell too many | entries/T-LONG.md | extra |

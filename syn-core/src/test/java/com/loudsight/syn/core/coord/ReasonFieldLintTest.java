@@ -18,12 +18,25 @@ class ReasonFieldLintTest {
             ## Open items
 
             ## Tasks
-            | id | goal | tree | status | sha | verify | next action |
-            |---|---|---|---|---|---|---|
-            | T-A | a | - | ready | - | mvn | reviewer: none |
-            | T-B | b | - | ready | - | mvn | reviewer: none (nothing to review) |
-            | T-C | c | - | ready | - | mvn | auditor: none |
+            | id | status | sha | entry |
+            |---|---|---|---|
+            | T-A | ready | - | entries/T-A.md |
+            | T-B | ready | - | entries/T-B.md |
+            | T-C | ready | - | entries/T-C.md |
             """;
+
+    private static List<Finding> lint(Path plans, CoordSettings settings) throws IOException {
+        Files.createDirectories(plans.resolve("entries"));
+        entry(plans, "T-A", "reviewer: none");
+        entry(plans, "T-B", "reviewer: none (nothing to review)");
+        entry(plans, "T-C", "auditor: none");
+        return CoordPlanLint.lint(CoordPlan.parse(PLAN), new Stub(settings), plans);
+    }
+
+    private static void entry(Path plans, String id, String nextAction) throws IOException {
+        Files.writeString(plans.resolve("entries/" + id + ".md"),
+                "# " + id + "\n\n## Goal\n\ng\n\n## Verify\n\nv\n\n## Next action\n\n" + nextAction + "\n\n## Why\n\nw\n");
+    }
 
     private record Stub(CoordSettings settings) implements CoordPlanLint.Environment {
 
@@ -34,11 +47,6 @@ class ReasonFieldLintTest {
 
         @Override
         public boolean commitExists(String sha) {
-            return true;
-        }
-
-        @Override
-        public boolean treeExists(String tree) {
             return true;
         }
     }
@@ -52,13 +60,13 @@ class ReasonFieldLintTest {
     }
 
     @Test
-    void noFieldIsCheckedByDefault() {
-        assertEquals(List.of(), codes(CoordPlanLint.lint(CoordPlan.parse(PLAN), new Stub(CoordSettings.defaults()))));
+    void noFieldIsCheckedByDefault(@TempDir Path plans) throws IOException {
+        assertEquals(List.of(), codes(lint(plans, CoordSettings.defaults())));
     }
 
     @Test
-    void theNamedFieldNeedsItsReasonAndNoOtherFieldIs() {
-        List<Finding> findings = CoordPlanLint.lint(CoordPlan.parse(PLAN), new Stub(field("reviewer")));
+    void theNamedFieldNeedsItsReasonAndNoOtherFieldIs(@TempDir Path plans) throws IOException {
+        List<Finding> findings = lint(plans, field("reviewer"));
 
         assertEquals(List.of("reviewer-reason-missing"), codes(findings), findings.toString());
         assertEquals(true, findings.get(0).detail().contains("T-A"), findings.toString());
@@ -66,45 +74,10 @@ class ReasonFieldLintTest {
     }
 
     @Test
-    void anotherFieldNameChecksThatField() {
-        List<Finding> findings = CoordPlanLint.lint(CoordPlan.parse(PLAN), new Stub(field("auditor")));
+    void anotherFieldNameChecksThatField(@TempDir Path plans) throws IOException {
+        List<Finding> findings = lint(plans, field("auditor"));
 
         assertEquals(List.of("auditor-reason-missing"), codes(findings), findings.toString());
         assertEquals(true, findings.get(0).detail().contains("T-C"), findings.toString());
-    }
-
-    @Test
-    void aPointerEntryFileIsCheckedForTheNamedFieldOnly(@TempDir Path plans) throws IOException {
-        Files.createDirectories(plans.resolve("entries"));
-        Files.writeString(plans.resolve("entries/T-P.md"), """
-                # T-P
-
-                ## Goal
-
-                g
-
-                ## Verify
-
-                v
-
-                ## Next action
-
-                reviewer: none
-
-                ## Why
-
-                w
-                """);
-        CoordPlan pointer = CoordPlan.parse("""
-                ## Open items
-
-                | id | status | sha | entry |
-                |---|---|---|---|
-                | T-P | ready | - | entries/T-P.md |
-                """);
-
-        assertEquals(true, codes(CoordPlanLint.lint(pointer, new Stub(field("reviewer")), plans)).contains("reviewer-reason-missing"));
-        assertEquals(false, codes(CoordPlanLint.lint(pointer, new Stub(CoordSettings.defaults()), plans))
-                .contains("reviewer-reason-missing"));
     }
 }

@@ -70,7 +70,7 @@ public final class BacklogDue {
                 .map(EntryView.Dependency::id).toList();
         gate(blockers, world, reasons);
         fixedDate(entry.entryClass(), world, reasons);
-        String title = row.cell(table, "title").or(() -> row.cell(table, "goal")).orElse("");
+        String title = row.cell(table, "title").orElse("");
         String file = row.cell(table, "entry").map(cell -> " (" + cell + ")").orElse("");
         add(due, Backlog.id(table, row), row.line(), title + file, reasons);
     }

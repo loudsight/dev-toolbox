@@ -40,8 +40,8 @@ class DispatchOrderTest {
     private static final String HEADER = """
             **Handover 2026-12-01 (state).**
 
-            | id | goal | tree | status | sha | verify | next action | serves | class | why | modules | blocked-by |
-            |---|---|---|---|---|---|---|---|---|---|---|---|
+            | id | status | class | serves | modules | blocked-by | sha | title | entry |
+            |---|---|---|---|---|---|---|---|---|
             """;
 
     private static CoordPlan plan(String... rows) {
@@ -64,12 +64,12 @@ class DispatchOrderTest {
     @Test
     void ranksEnablersThenToolingAndCutsAtTheConfiguredWidth() {
         CoordPlan plan = plan(
-                "| T-E1 | a | - | ready | - | v | n | step-ship | enabler | w | mod-a | - |",
-                "| T-E2 | b | - | ready | - | v | n | obj-revenue | enabler | w | mod-b | - |",
-                "| T-T1 | c | - | ready | - | v | n | none | tooling | - | mod-c | - |",
-                "| T-U1 | d | - | ready | - | v | n | - | - | - | mod-d | - |",
-                "| T-O1 | e | - | blocked | - | v | n | obj-revenue | enabler | w | mod-e | owner: sign it |",
-                "| T-W1 | f | - | ready | - | v | n | obj-revenue | enabler | w | mod-f | T-E1 |");
+                "| T-E1 | ready | enabler | step-ship | mod-a | - | - | a | entries/T-E1.md |",
+                "| T-E2 | ready | enabler | obj-revenue | mod-b | - | - | b | entries/T-E2.md |",
+                "| T-T1 | ready | tooling | none | mod-c | - | - | c | entries/T-T1.md |",
+                "| T-U1 | ready | - | - | mod-d | - | - | d | entries/T-U1.md |",
+                "| T-O1 | blocked | enabler | obj-revenue | mod-e | owner: sign it | - | e | entries/T-O1.md |",
+                "| T-W1 | ready | enabler | obj-revenue | mod-f | T-E1 | - | f | entries/T-W1.md |");
 
         DispatchOrder.Result result = DispatchOrder.of(plan, TODAY, REGISTRY, settings(POLICY), NO_FLOOR);
 
@@ -85,7 +85,7 @@ class DispatchOrderTest {
 
     @Test
     void aLaneWhoseSettingIsUnsetIsRefusedAndNamesTheKey() {
-        CoordPlan plan = plan("| T-T1 | c | - | ready | - | v | n | none | tooling | - | mod-c | - |");
+        CoordPlan plan = plan("| T-T1 | ready | tooling | none | mod-c | - | - | c | entries/T-T1.md |");
 
         DispatchOrder.Result result = DispatchOrder.of(plan, TODAY, REGISTRY,
                 settings(Map.of(CoordSettings.DISPATCH_MAX, "3")), NO_FLOOR);
@@ -99,9 +99,9 @@ class DispatchOrderTest {
     @Test
     void aRunningRowBlocksARowSharingItsModuleAndALandedLedgerIdSatisfiesADependency() {
         CoordPlan plan = plan(
-                "| T-R | a | /x | running | - | v | n | obj-revenue | enabler | w | mod-a | - |",
-                "| T-S | b | - | ready | - | v | n | obj-revenue | enabler | w | mod-a | - |",
-                "| T-D | c | - | ready | - | v | n | obj-revenue | enabler | w | mod-d | T-GONE |");
+                "| T-R | running | enabler | obj-revenue | mod-a | - | - | a | entries/T-R.md |",
+                "| T-S | ready | enabler | obj-revenue | mod-a | - | - | b | entries/T-S.md |",
+                "| T-D | ready | enabler | obj-revenue | mod-d | T-GONE | - | c | entries/T-D.md |");
 
         DispatchOrder.Result result = DispatchOrder.of(plan, TODAY, REGISTRY, settings(POLICY), NO_FLOOR,
                 Set.of("T-GONE"));
@@ -114,8 +114,8 @@ class DispatchOrderTest {
     @Test
     void belowTheFloorOutcomeServingToolingRowsGoFirstAndTheReasonSaysSo() {
         CoordPlan plan = plan(
-                "| T-A | a | - | ready | - | v | n | none | tooling | - | mod-a | - |",
-                "| T-B | b | - | ready | - | v | n | obj-revenue | tooling | - | mod-b | - |");
+                "| T-A | ready | tooling | none | mod-a | - | - | a | entries/T-A.md |",
+                "| T-B | ready | tooling | obj-revenue | mod-b | - | - | b | entries/T-B.md |");
         Map<String, String> values = new java.util.HashMap<>(POLICY);
         values.put(CoordSettings.TOOLING_CAP, "2");
         CoordSettings settings = settings(values);
@@ -171,10 +171,10 @@ class DispatchOrderTest {
     @Test
     void landingAnEntryUnblocksOnlyRowsWhoseEveryBlockerHasLanded() {
         String content = HEADER
-                + "| T-A | a | - | landed | `abc1234` | v | n | none | tooling | - | - | - |\n"
-                + "| T-B | b | - | ready | - | v | n | none | tooling | - | - | T-A |\n"
-                + "| T-C | c | - | blocked | - | v | n | none | tooling | - | - | T-A; T-D |\n"
-                + "| T-D | d | - | running | - | v | n | none | tooling | - | - | - |\n";
+                + "| T-A | landed | tooling | none | - | - | `abc1234` | a | entries/T-A.md |\n"
+                + "| T-B | ready | tooling | none | - | T-A | - | b | entries/T-B.md |\n"
+                + "| T-C | blocked | tooling | none | - | T-A; T-D | - | c | entries/T-C.md |\n"
+                + "| T-D | running | tooling | none | - | - | - | d | entries/T-D.md |\n";
 
         assertEquals(List.of("T-B"), Unblocked.after(content, "T-A"));
     }
@@ -189,7 +189,7 @@ class DispatchOrderTest {
                 - [ ] future thing [due:2027-01-01]
                 - [ ] no gate
                 """);
-        CoordPlan plan = plan("| T-A | a | - | landed | `abc1234` | v | n | none | tooling | - | - | - |");
+        CoordPlan plan = plan("| T-A | landed | tooling | none | - | - | `abc1234` | a | entries/T-A.md |");
 
         BacklogDue.Report report = BacklogDue.of(backlog, plan, Set.of(), TODAY, OptionalInt.empty());
 

@@ -29,8 +29,8 @@ class CoordNextTest {
 
             ## Tasks
 
-            | id | goal | tree | status | sha | verify | next action | serves | class | why | modules | blocked-by |
-            |---|---|---|---|---|---|---|---|---|---|---|---|
+            | id | status | class | serves | modules | blocked-by | sha | title | entry |
+            |---|---|---|---|---|---|---|---|---|
             """;
 
     private static String fixture(String name) throws IOException {
@@ -42,8 +42,8 @@ class CoordNextTest {
     /** One plan entry with a dated why. */
     private static String row(String id, String status, String serves, String entryClass, String modules,
             String blockedBy) {
-        return "| " + id + " | goal | - | " + status + " | - | mvn | dispatch | " + serves + " | " + entryClass
-                + " | owner 2026-11-20 | " + modules + " | " + blockedBy + " |\n";
+        return "| " + id + " | " + status + " | " + entryClass + " | " + serves + " | " + modules + " | " + blockedBy
+                + " | - | goal | entries/" + id + ".md |\n";
     }
 
     private static String ready(String id, String serves, String entryClass, String modules) {

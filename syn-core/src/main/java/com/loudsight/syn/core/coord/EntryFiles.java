@@ -62,7 +62,7 @@ public final class EntryFiles {
         return stripped.isEmpty() ? "-" : stripped;
     }
 
-    /** Adds the entry findings of a pointer {@code table}; a legacy table adds none. */
+    /** Adds the entry findings of {@code table}; one without an {@code entry} column adds none (the lint names it). */
     static void lint(CoordPlan.Table table, Path plansDir, CoordSettings settings, List<CoordPlanLint.Finding> findings) {
         if (table.column("entry") < 0) {
             return;

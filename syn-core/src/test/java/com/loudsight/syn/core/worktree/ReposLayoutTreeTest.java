@@ -192,6 +192,43 @@ class ReposLayoutTreeTest {
         assertEquals(libraryHead, git(alpha, "rev-parse", "main"));
     }
 
+    /** The tree's manifest renames alpha's row to gamma; alpha's checkout stays under the old name. */
+    private void renameAlphaRow(Path tree) throws IOException {
+        Path manifest = tree.resolve(MANIFEST);
+        Files.writeString(manifest, Files.readString(manifest).replace("alpha\t", "gamma\t"));
+        git(tree, "commit", "-q", "-am", "rename alpha to gamma");
+    }
+
+    @Test
+    void landSaysWhyARenamedLibraryWithNewCommitsCannotLandAndChangesNothing() throws IOException {
+        Path tree = create("renamed");
+        commitFile(tree.resolveSibling("alpha"), "change.txt", "from the tree");
+        renameAlphaRow(tree);
+        String appHead = git(main, "rev-parse", "main");
+        String libraryHead = git(alpha, "rev-parse", "main");
+
+        Result refused = land(tree);
+
+        assertEquals(1, refused.exit());
+        assertTrue(refused.stderr().contains("alpha") && refused.stderr().contains("no row")
+                && refused.stderr().contains("renamed"), refused.stderr());
+        assertEquals(appHead, git(main, "rev-parse", "main"));
+        assertEquals(libraryHead, git(alpha, "rev-parse", "main"));
+    }
+
+    @Test
+    void landTakesARenameWhoseOldLibraryCommitsAreAlreadyOnItsBranch() throws IOException {
+        Path tree = create("renamedMerged");
+        commitFile(alpha, "merged.txt", "merged elsewhere");
+        git(tree.resolveSibling("alpha"), "checkout", "-q", "--detach", "main");
+        renameAlphaRow(tree);
+
+        Result landed = land(tree);
+
+        assertEquals(0, landed.exit(), landed.stderr());
+        assertTrue(Files.readString(main.resolve(MANIFEST)).contains("gamma\t"));
+    }
+
     @Test
     void landRefusesADirtyLibraryCheckout() throws IOException {
         Path tree = create("dirty");

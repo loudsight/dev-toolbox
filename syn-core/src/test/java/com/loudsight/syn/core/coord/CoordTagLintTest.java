@@ -44,11 +44,6 @@ class CoordTagLintTest {
         public boolean commitExists(String sha) {
             return true;
         }
-
-        @Override
-        public boolean treeExists(String tree) {
-            return true;
-        }
     }
 
     private static @Nullable String resource(@Nullable String name) {
@@ -159,12 +154,16 @@ class CoordTagLintTest {
     }
 
     @Test
-    void enablerAndExpediteRowsNeedACheckableWhy() {
-        List<Finding> findings = lint("plan-why-missing.md");
+    void aWhyIsCheckableOnlyWhenItCitesSomething() {
+        CoordPlan plan = CoordPlan.parse(PREFIX + resource("plan-clean.md"));
+        CoordPlan.Table table = plan.table().orElseThrow();
 
-        assertEquals(List.of("why-missing", "why-missing"), codes(findings), findings.toString());
-        assertTrue(findings.get(0).detail().startsWith("T-W "), findings.toString());
-        assertTrue(findings.get(1).detail().startsWith("T-V "), findings.toString());
+        assertFalse(CoordTagLint.whyCheckable(plan, table, "T-NEW", "it would be nice"));
+        assertFalse(CoordTagLint.whyCheckable(plan, table, "T-NEW", "T-NEW needs it"));
+        assertTrue(CoordTagLint.whyCheckable(plan, table, "T-NEW", "see kb/issues/gate.md"));
+        assertTrue(CoordTagLint.whyCheckable(plan, table, "T-NEW", "regressed in abc1234"));
+        assertTrue(CoordTagLint.whyCheckable(plan, table, "T-NEW", "owner 2026-11-20"));
+        assertTrue(CoordTagLint.whyCheckable(plan, table, "T-NEW", "blocks `retry the gate later`"));
     }
 
     @Test
@@ -202,12 +201,12 @@ class CoordTagLintTest {
     }
 
     @Test
-    void legacyShortRowsPassAndRowsShorterThanNextActionOrLongerThanTheHeaderDoNot() {
+    void rowsShorterOrLongerThanTheHeaderAreRowColumns() {
         List<Finding> findings = lint("plan-too-many-cells.md");
 
         assertEquals(List.of("row-columns", "row-columns"), codes(findings), findings.toString());
         assertTrue(findings.get(0).detail().startsWith("T-SHORTER has 6 cells"), findings.toString());
-        assertTrue(findings.get(1).detail().startsWith("T-LONG has 10 cells"), findings.toString());
+        assertTrue(findings.get(1).detail().startsWith("T-LONG has 8 cells"), findings.toString());
     }
 
     @Test

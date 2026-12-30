@@ -4,6 +4,8 @@ import com.loudsight.syn.core.SynConfig;
 import com.loudsight.syn.core.coord.Backlog;
 import com.loudsight.syn.core.coord.BacklogDue;
 import com.loudsight.syn.core.coord.CoordPlan;
+import com.loudsight.syn.core.coord.CoordPlanLint;
+import com.loudsight.syn.core.coord.CoordRowClose;
 import com.loudsight.syn.core.coord.CoordSettings;
 import com.loudsight.syn.core.coord.DispatchOrder;
 import com.loudsight.syn.core.coord.DispatchOrderFormat;
@@ -83,7 +85,11 @@ public final class CoordNext implements SynCommand {
             EngineLimit engine = EngineLimit.of(config::get);
             file = plan != null ? plan : root.resolve(settings.plan());
             String text = Files.readString(file, StandardCharsets.UTF_8);
-            return recommend(context, file, CoordPlan.parse(text), settings, engine);
+            CoordPlan parsed = CoordPlan.parse(text);
+            CoordPlanLint.requireEntryColumn(parsed);
+            return recommend(context, file, parsed, settings, engine);
+        } catch (CoordRowClose.Refusal e) {
+            context.out().errorln(NAME + ": " + e.getMessage());
         } catch (CoordSettings.Malformed | EngineLimit.Malformed e) {
             context.out().errorln(NAME + ": malformed setting in .syn/config.properties: " + e.getMessage());
         } catch (IOException e) {

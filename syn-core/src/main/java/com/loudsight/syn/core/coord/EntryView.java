@@ -17,10 +17,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * One plan entry as {@code coord-get-entry} shows it: its plain cells, its tags resolved (the {@code class}
  * parsed with its latest start, each {@code serves} id looked up in the {@link ObjectiveRegistry}, each
- * {@code blocked-by} row id looked up in the plan) and the lint findings that concern it. A legacy row without the
- * tag columns reads as untagged. Pure: the caller supplies the plan and the lint environment.
+ * {@code blocked-by} row id looked up in the plan) and the lint findings that concern it. Pure: the caller supplies the plan and the lint environment.
  */
-public record EntryView(Cells cells, ClassView entryClass, ServesView serves, String why, List<String> modules,
+public record EntryView(Cells cells, ClassView entryClass, ServesView serves, List<String> modules,
         BlockedBy blockedBy, List<CoordPlanLint.Finding> findings, @Nullable EntryFile entry) {
 
     private static final Pattern LIST_SEPARATOR = Pattern.compile("[,\\s]+");
@@ -45,8 +44,7 @@ public record EntryView(Cells cells, ClassView entryClass, ServesView serves, St
     }
 
     /** The row's plain cells, as written ({@code -} kept). */
-    public record Cells(int line, String id, String goal, String status, String tree, String sha, String verify,
-            String nextAction) {
+    public record Cells(int line, String id, String goal, String status, String sha) {
     }
 
     /**
@@ -105,8 +103,8 @@ public record EntryView(Cells cells, ClassView entryClass, ServesView serves, St
     }
 
     /**
-     * The entry file a pointer row names: {@code cell} as written, the file's resolved path, whether it exists and
-     * its text (empty when it does not). Null in an {@link EntryView} for a legacy row, which has no {@code entry} cell.
+     * The entry file a row names: {@code cell} as written, the file's resolved path, whether it exists and
+     * its text (empty when it does not). Null in an {@link EntryView} when no plan directory was given.
      */
     public record EntryFile(String cell, String path, boolean exists, String body) {
     }
@@ -117,7 +115,7 @@ public record EntryView(Cells cells, ClassView entryClass, ServesView serves, St
     }
 
     /**
-     * The first row of {@code plan} with id {@code id}, or empty when the plan has no table or no such row. A pointer
+     * The first row of {@code plan} with id {@code id}, or empty when the plan has no table or no such row. A
      * row's {@code entry} cell is resolved against {@code plansDir} (the plan's directory) when that is not null.
      */
     public static Optional<EntryView> find(CoordPlan plan, String id, CoordPlanLint.Environment environment,
@@ -136,7 +134,7 @@ public record EntryView(Cells cells, ClassView entryClass, ServesView serves, St
             CoordPlanLint.Environment environment, @Nullable Path plansDir) {
         EntryRow tags = EntryRow.of(table, row);
         return new EntryView(cells(table, row), entryClass(tags.entryClass(), environment.settings()),
-                serves(tags.serves(), environment.registry()), tags.why(), list(tags.modules()),
+                serves(tags.serves(), environment.registry()), list(tags.modules()),
                 blockedBy(tags.blockedBy(), table, environment.landedIds()), findings(plan, tags, environment),
                 entryFile(table, row, plansDir));
     }
@@ -159,11 +157,8 @@ public record EntryView(Cells cells, ClassView entryClass, ServesView serves, St
     }
 
     private static Cells cells(CoordPlan.Table table, CoordPlan.Row row) {
-        String goal = cell(table, row, "goal");
-        return new Cells(row.line(), cell(table, row, "id"), goal.isEmpty() ? cell(table, row, "title") : goal,
-                cell(table, row, "status"),
-                cell(table, row, "tree"), cell(table, row, "sha"), cell(table, row, "verify"),
-                cell(table, row, "next action"));
+        return new Cells(row.line(), cell(table, row, "id"), cell(table, row, "title"), cell(table, row, "status"),
+                cell(table, row, "sha"));
     }
 
     private static String cell(CoordPlan.Table table, CoordPlan.Row row, String name) {

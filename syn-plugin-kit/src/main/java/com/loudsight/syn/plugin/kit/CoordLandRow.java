@@ -2,11 +2,11 @@ package com.loudsight.syn.plugin.kit;
 
 import com.loudsight.syn.core.SynConfig;
 import com.loudsight.syn.core.coord.CoordPlan;
+import com.loudsight.syn.core.coord.CoordPlanLint;
 import com.loudsight.syn.core.coord.CoordRowClose;
 import com.loudsight.syn.core.coord.LedgerClose;
 import com.loudsight.syn.core.coord.CoordSettings;
 import com.loudsight.syn.core.worktree.TreeLanding;
-import com.loudsight.syn.core.worktree.Worktrees;
 import com.loudsight.syn.spi.Context;
 import com.loudsight.syn.spi.ExitCodes;
 import com.loudsight.syn.spi.SynCommand;
@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,7 +30,7 @@ import picocli.CommandLine.Parameters;
  * coord-round-end} pushes). The landing keeps its verify requirement: the command needs {@code --verify-line} (the
  * worker's quoted {@code mvn -o verify} result) or {@code --no-verify-claim REASON}, checked with the same rule before
  * anything runs, and passes it through. A refused landing stops the command before the row is touched. The row's tree is
- * {@code --tree} or the plan row's tree cell. Under {@code --dry-run} the landing reports and the close is only announced (a row cannot be closed before it has landed).
+ * {@code --tree}. A plan with no {@code entry} column is refused before anything lands. Under {@code --dry-run} the landing reports and the close is only announced (a row cannot be closed before it has landed).
  *
  * <p>Runs on syn-core: Context#repoRoot for paths, Context#out for output; the other commands run in-process
  * ({@link InProcess}).
@@ -51,8 +50,8 @@ public final class CoordLandRow implements SynCommand {
     @Option(names = "--no-verify-claim", paramLabel = "REASON", description = "Land a non-code row without a verify line (passed to worktree-land)")
     @Nullable String noVerifyReason;
 
-    @Option(names = "--tree", paramLabel = "PATH", description = "The row's tree (default: the plan row's tree cell)")
-    @Nullable Path tree;
+    @Option(names = "--tree", paramLabel = "PATH", required = true, description = "The row's tree")
+    Path tree = Path.of("");
 
     @Option(names = "--plan", paramLabel = "FILE", description = "The plan (default: the coord.plan setting)")
     @Nullable Path plan;
@@ -84,9 +83,11 @@ public final class CoordLandRow implements SynCommand {
             context.out().errorln("coord-land-row: REFUSED, " + claimProblem);
             return ExitCodes.FAILURE;
         }
-        Path landTree;
         try {
-            landTree = treeOfRow(context);
+            checkPlan(context);
+        } catch (CoordRowClose.Refusal e) {
+            context.out().errorln("coord-land-row: REFUSED, " + e.getMessage());
+            return ExitCodes.REFUSED;
         } catch (RowProblem e) {
             context.out().errorln("coord-land-row: " + e.getMessage());
             return ExitCodes.USAGE;
@@ -94,6 +95,7 @@ public final class CoordLandRow implements SynCommand {
             context.out().errorln("coord-land-row: malformed setting in .syn/config.properties: " + e.getMessage());
             return ExitCodes.USAGE;
         }
+        Path landTree = tree.toAbsolutePath().normalize();
         if (serves == null && untagged(context)) {
             context.out().errorln("coord-land-row: REFUSED, " + rowId + " names no objective in its serves cell (checked "
                     + "before landing). Tag it, or pass --serves none --reason \"<text>\"");
@@ -131,11 +133,27 @@ public final class CoordLandRow implements SynCommand {
         return InProcess.run(new CoordCloseRow(), context, close.toArray(String[]::new));
     }
 
-    /** Whether the plan row's serves cell names no objective; false when the plan or row cannot be read (the close says so). */
+    private Path planFile(Context context) {
+        return plan == null ? context.repoRoot().resolve(CoordSettings.of(SynConfig.load(context.repoRoot())::get).plan()) : plan;
+    }
+
+/** Refuses, before anything lands, a plan with no entry column or without the row; a missing plan is left to the close. */
+private void checkPlan(Context context) {
+    Path file = planFile(context);
+    if (!Files.isRegularFile(file)) {
+        return;
+    }
+    CoordPlan parsed = parsePlan(file);
+    CoordPlanLint.requireEntryColumn(parsed);
+    if (CoordRowClose.find(parsed, rowId).isEmpty()) {
+        throw new RowProblem("no row " + rowId + " in " + file);
+    }
+}
+
+/** Whether the plan row's serves cell names no objective; false when the plan or row cannot be read (the close says so). */
     private boolean untagged(Context context) {
         try {
-            Path file = plan == null ? context.repoRoot().resolve(CoordSettings.of(SynConfig.load(context.repoRoot())::get).plan()) : plan;
-            CoordPlan parsed = parsePlan(file);
+            CoordPlan parsed = parsePlan(planFile(context));
             Optional<CoordPlan.Row> row = CoordRowClose.find(parsed, rowId);
             Optional<CoordPlan.Table> table = parsed.table();
             return row.isPresent() && table.isPresent()
@@ -145,43 +163,9 @@ public final class CoordLandRow implements SynCommand {
         }
     }
 
-    /** {@code --tree}, or the plan row's tree cell resolved against the repo root. */
-    private Path treeOfRow(Context context) {
-        if (tree != null) {
-            return tree.toAbsolutePath().normalize();
-        }
-        String cell = treeCell(context);
-        Path candidate;
-        try {
-            candidate = Worktrees.mainTree(context).resolve(cell).normalize();
-        } catch (InvalidPathException e) {
-            throw new RowProblem("row " + rowId + " has an unusable tree cell '" + cell + "' (" + e.getMessage() + "); give --tree", e);
-        }
-        if (!Files.isDirectory(candidate)) {
-            throw new RowProblem("row " + rowId + "'s tree " + candidate + " does not exist; give --tree");
-        }
-        return candidate;
-    }
-
-    /** The row's tree cell in the plan; a {@link RowProblem} when the plan, the row or its cell is missing. */
-    private String treeCell(Context context) {
-        Path file = plan == null ? context.repoRoot().resolve(CoordSettings.of(SynConfig.load(context.repoRoot())::get).plan()) : plan;
-        CoordPlan parsed = parsePlan(file);
-        Optional<CoordPlan.Row> row = CoordRowClose.find(parsed, rowId);
-        Optional<CoordPlan.Table> table = parsed.table();
-        if (row.isEmpty() || table.isEmpty()) {
-            throw new RowProblem("no row " + rowId + " in " + file);
-        }
-        String cell = CoordRowClose.unquote(row.get().cell(table.get(), "tree").orElse(""));
-        if (cell.isEmpty() || "-".equals(cell)) {
-            throw new RowProblem("row " + rowId + " has no tree cell; give --tree");
-        }
-        return cell;
-    }
-
     private static CoordPlan parsePlan(Path file) {
         if (!Files.isRegularFile(file)) {
-            throw new RowProblem("no plan file at " + file + " and no --tree");
+            throw new RowProblem("no plan file at " + file);
         }
         try {
             return CoordPlan.parse(Files.readString(file, StandardCharsets.UTF_8));
@@ -190,16 +174,12 @@ public final class CoordLandRow implements SynCommand {
         }
     }
 
-    /** The row or its tree cannot be resolved; a usage error. */
+    /** The plan cannot be read or lacks the row; a usage error. */
     private static final class RowProblem extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
         RowProblem(String message) {
             super(message);
-        }
-
-        RowProblem(String message, Throwable cause) {
-            super(message, cause);
         }
     }
 }

@@ -1,3 +1,3 @@
-| id | goal | tree | status | sha | verify | next action | serves | class | why | modules | blocked-by |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| T-N | undeclared id | - | ready | - | mvn | dispatch | obj-revenue, obj-nowhere | tooling |
+| id | status | class | serves | modules | blocked-by | sha | title | entry |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| T-N | ready | tooling | obj-revenue, obj-nowhere | - | - | - | undeclared id | entries/T-N.md |

@@ -21,7 +21,7 @@ import org.jspecify.annotations.Nullable;
 public final class EntryAdd {
 
     /** The tag columns the entries table must have before an entry can be added. */
-    public static final List<String> TAG_COLUMNS = List.of("serves", "class", "why", "modules", "blocked-by");
+    public static final List<String> TAG_COLUMNS = List.of("serves", "class", "modules", "blocked-by");
     private static final String KINDS = Arrays.stream(EntryClass.Kind.values()).map(EntryClass.Kind::token)
             .reduce((a, b) -> a + ", " + b).orElse("");
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]*");
@@ -40,7 +40,7 @@ public final class EntryAdd {
     /** What the caller asked for; null for an option not given. */
     public record Request(String id, String goal, String verify, String modules, @Nullable String entryClass,
             @Nullable LocalDate due, @Nullable String estimate, @Nullable String serves, @Nullable String why,
-            @Nullable String blockedBy, @Nullable String nextAction, @Nullable String tree) {
+            @Nullable String blockedBy, @Nullable String nextAction) {
     }
 
     /** What the checks read outside the plan. */
@@ -53,9 +53,9 @@ public final class EntryAdd {
     }
 
     /**
-     * The one inserted line ({@code row} or {@code openItem}, the other empty), the new content and its diff. For a
-     * pointer table {@code entryFile} (the row's entry cell) and {@code entryContent} are the entry file to create
-     * beside the plan; both null for a legacy table or a parked item.
+     * The one inserted line ({@code row} or {@code openItem}, the other empty), the new content and its diff. For an
+     * added row {@code entryFile} (the row's entry cell) and {@code entryContent} are the entry file to create
+     * beside the plan; both null for a parked item.
      */
     public record Outcome(Kind kind, int line, String row, String openItem, String content, String diff,
             @Nullable String entryFile, @Nullable String entryContent, List<String> warnings) {
@@ -98,7 +98,7 @@ public final class EntryAdd {
 
     private static List<String> texts(Request request) {
         List<String> texts = new ArrayList<>(List.of(request.goal(), request.verify(), request.modules()));
-        Arrays.asList(request.why(), request.blockedBy(), request.nextAction(), request.tree(), request.serves(),
+        Arrays.asList(request.why(), request.blockedBy(), request.nextAction(), request.serves(),
                 request.entryClass()).forEach(text -> {
                     if (text != null) {
                         texts.add(text);
@@ -146,6 +146,7 @@ public final class EntryAdd {
         validate(request);
         CoordPlan.Table table = plan.table().orElseThrow(() -> new CoordRowClose.Refusal(
                 "the plan has no entries table"));
+        CoordPlanLint.requireEntryColumn(plan);
         refuseDuplicate(table, request.id());
         if (Backlog.rowIds(backlog).contains(request.id())) {
             throw new CoordRowClose.Refusal(request.id() + " is already an entry in the backlog; move it back "
@@ -177,9 +178,7 @@ public final class EntryAdd {
     }
 
     private static void refuseOldHeader(CoordPlan.Table table) {
-        boolean pointer = table.column("entry") >= 0;
-        List<String> missing = TAG_COLUMNS.stream().filter(column -> !(pointer && "why".equals(column)))
-                .filter(column -> table.column(column) < 0).toList();
+        List<String> missing = TAG_COLUMNS.stream().filter(column -> table.column(column) < 0).toList();
         if (!missing.isEmpty() || table.column("id") < 0) {
             throw new CoordRowClose.Refusal("the entries table header (line " + table.headerLine() + ") lacks "
                     + String.join(", ", missing) + "; the owner migrates the header to end in '| "
@@ -194,11 +193,10 @@ public final class EntryAdd {
         int after = table.rows().isEmpty() ? table.headerLine() + 1 : table.rows().getLast().line();
         PlanInsert insert = PlanInsert.after(plan, after, row);
         verifyRow(plan, insert, cells);
-        boolean pointer = table.column("entry") >= 0;
         return new Outcome(Kind.ADDED, insert.line(), row, "", insert.content(), insert.diff(),
-                pointer ? EntryFiles.cell(request.id()) : null,
-                pointer ? EntryFiles.render(request.id(), request.goal(), request.verify(), request.nextAction(),
-                        request.why()) : null, warnings);
+                EntryFiles.cell(request.id()),
+                EntryFiles.render(request.id(), request.goal(), request.verify(), request.nextAction(), request.why()),
+                warnings);
     }
 
     private static void refuseNotLive(CoordPlan.Table table, Request request, String row) {
@@ -214,17 +212,12 @@ public final class EntryAdd {
     private static List<String> cells(CoordPlan.Table table, Request request) {
         Map<String, @Nullable String> values = new LinkedHashMap<>();
         values.put("id", request.id());
-        values.put("goal", request.goal());
         values.put("title", EntryMigrate.titleText(request.goal()));
         values.put("entry", EntryFiles.cell(request.id()));
-        values.put("tree", request.tree());
         values.put("status", RowStatus.READY.word());
         values.put("sha", "-");
-        values.put("verify", request.verify());
-        values.put("next action", request.nextAction());
         values.put("serves", request.serves());
         values.put("class", classCell(request));
-        values.put("why", request.why());
         values.put("modules", request.modules());
         values.put("blocked-by", request.blockedBy());
         return table.header().stream().map(column -> escape(values.get(column))).toList();

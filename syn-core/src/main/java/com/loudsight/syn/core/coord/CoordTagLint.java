@@ -13,8 +13,7 @@ import java.util.stream.Collectors;
 
 /**
  * The entry-prioritisation tag rules of {@link CoordPlanLint}: every live row says which objective ids it
- * {@code serves} (declared in the {@link ObjectiveRegistry}), its {@code class} of service, and for enabler and
- * expedite rows a {@code why} with a checkable reference; expedite rows in flight stay within
+ * {@code serves} (declared in the {@link ObjectiveRegistry}) and its {@code class} of service; expedite rows in flight stay within
  * {@code coord.expedite.cap}; a fixed-date row starts by its due date less estimate and buffer. Skipped entirely
  * when neither registry document was found (the missing-document warnings still appear).
  */
@@ -41,12 +40,10 @@ final class CoordTagLint {
                     + "<!-- objective: <id> … --> lines yet; serves ids are not resolved until they do"));
         }
         List<EntryRow> rows = table.rows().stream().map(row -> EntryRow.of(table, row)).toList();
-        Evidence evidence = new Evidence(rows.stream().map(EntryRow::id).collect(Collectors.toSet()), plan.openItems());
         Set<String> missingSettings = new TreeSet<>();
-        boolean pointer = table.column("entry") >= 0;
         for (EntryRow row : rows) {
             serves(row, registry, findings);
-            entryClass(row, pointer, evidence, environment, missingSettings, findings);
+            entryClass(row, environment, missingSettings, findings);
         }
         expediteCap(rows, environment.settings().expediteCap(), findings);
         if (!missingSettings.isEmpty()) {
@@ -55,10 +52,13 @@ final class CoordTagLint {
         }
     }
 
-    /** Whether {@code why} cites a checkable reference for a new entry {@code id} of {@code plan} (the why-missing rule). */
+    /**
+     * Whether {@code why} cites a checkable reference for a new entry {@code id} of {@code plan} (the why-missing rule,
+     * judged when the entry is added: a row has no why cell, it lives in the entry file).
+     */
     static boolean whyCheckable(CoordPlan plan, CoordPlan.Table table, String id, String why) {
         Set<String> ids = table.rows().stream().map(row -> EntryRow.of(table, row).id()).collect(Collectors.toSet());
-        return new Evidence(ids, plan.openItems()).has(new EntryRow(0, id, RowStatus.READY.word(), "", "", why, "", ""));
+        return new Evidence(ids, plan.openItems()).has(id, why);
     }
 
     private static void serves(EntryRow row, ObjectiveRegistry registry, List<Finding> findings) {
@@ -105,9 +105,7 @@ final class CoordTagLint {
         }
     }
 
-    /** A pointer row has no why cell (it lives in the entry file), so why-missing is not judged on it here. */
-    private static void entryClass(EntryRow row, boolean pointer, Evidence evidence, CoordPlanLint.Environment environment,
-            Set<String> missingSettings, List<Finding> findings) {
+    private static void entryClass(EntryRow row, CoordPlanLint.Environment environment, Set<String> missingSettings, List<Finding> findings) {
         if (row.entryClass().isEmpty()) {
             if (row.isLive()) {
                 findings.add(new Finding(row.line(), "class-missing", row.id() + " has no class; write one of: "
@@ -120,11 +118,6 @@ final class CoordTagLint {
             findings.add(new Finding(row.line(), "class-malformed", row.id() + " class '" + row.entryClass()
                     + "'; write one of: " + EntryClass.GRAMMAR));
             return;
-        }
-        if (!pointer && parsed.get().needsWhy() && !evidence.has(row)) {
-            findings.add(new Finding(row.line(), "why-missing", row.id() + " is " + parsed.get().kind().token()
-                    + "; its why must cite a repo path, a commit sha, a row id, a backticked Open-item quote or "
-                    + "'owner YYYY-MM-DD'"));
         }
         if (parsed.get().kind() == EntryClass.Kind.FIXED_DATE && NOT_STARTED.contains(row.status())) {
             fixedDate(row, parsed.get(), environment, missingSettings, findings);
@@ -161,10 +154,9 @@ final class CoordTagLint {
     /** What counts as a checkable reference in a {@code why} cell. */
     private record Evidence(Set<String> rowIds, List<CoordPlan.OpenItem> openItems) {
 
-        boolean has(EntryRow row) {
-            String why = row.why();
+        boolean has(String id, String why) {
             return Arrays.stream(WORD.split(why.replace("`", " "))).anyMatch(CoordTagLint::isPath) || HEX_SHA.matcher(why).find() || OWNER_DATED.matcher(why).find()
-                    || citesRow(why, row.id()) || quotesOpenItem(why);
+                    || citesRow(why, id) || quotesOpenItem(why);
         }
 
         private boolean citesRow(String why, String self) {

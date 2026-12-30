@@ -13,8 +13,8 @@ State is in kb/plans/coordinator-handover.md.
 - [ ] First item (source; 2026-11-14)
 - [ ] Second item with a pipe | inside (2026-11-15)
 
-| id | goal | tree | status | sha | verify | next action |
-|---|---|---|---|---|---|---|
-| T-A | goal a | - | done-unlanded 2026-11-15 | `@SHA@` | mvn | none |
-| T-B | goal b | @TREE@ | running | - | mvn | wait |
-| T-C | goal c with `a|b` code | - | ready | - | mvn | dispatch |
+| id | status | sha | title | entry |
+| --- | --- | --- | --- | --- |
+| T-A | done-unlanded 2026-11-15 | `@SHA@` | goal a | entries/T-A.md |
+| T-B | running | - | goal b | entries/T-B.md |
+| T-C | ready | - | goal c with `a|b` code | entries/T-C.md |

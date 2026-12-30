@@ -8,11 +8,11 @@
 
 ## Entries
 
-| id | goal | tree | status | sha | verify | next action | serves | class | why | modules | blocked-by |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| T-L | enabler work that fixes a \| b and keeps going well past sixty characters in total | wt/agent-1 | ready | - | `mvn -o verify` | dispatch, reviewer: none | obj-revenue | enabler | owner 2026-11-20 | mod-a | - |
-| T-T | tooling work | - | blocked | - | mvn | wait | none | tooling | - | - | T-L |
-| T-OLD | short legacy row | - | landed | abc1234 |
+| id | status | class | serves | modules | blocked-by | sha | title | entry |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| T-L | ready | enabler | obj-revenue | mod-a | - | - | enabler work that fixes a \| b and keeps going well past sixty characters in total | entries/T-L.md |
+| T-T | blocked | tooling | none | - | T-L | - | tooling work | entries/T-T.md |
+| T-OLD | landed | - | - | - | - | abc1234 | short legacy row | entries/T-OLD.md |
 
 ## Decisions
 

@@ -1,6 +1,7 @@
 package com.loudsight.syn.plugin.kit;
 
 import com.loudsight.scriptkit.Cmd;
+import com.loudsight.syn.core.coord.CoordPlan;
 import com.loudsight.syn.core.ConsoleOutput;
 import com.loudsight.syn.core.SynContext;
 import com.loudsight.syn.spi.CommandDescriptor;
@@ -67,6 +68,19 @@ final class Fixtures {
     static Path write(Path file, String content) throws IOException {
         Files.createDirectories(Objects.requireNonNull(file.toAbsolutePath().getParent()));
         return Files.writeString(file, content, StandardCharsets.UTF_8);
+    }
+
+    /** Writes an entry file beside {@code plan} for each of its rows that has none; returns {@code plan}. */
+    static Path entries(Path plan) throws IOException {
+        CoordPlan.Table table = CoordPlan.parse(Files.readString(plan, StandardCharsets.UTF_8)).table().orElseThrow();
+        for (CoordPlan.Row row : table.rows()) {
+            String id = row.cell(table, "id").orElseThrow().strip();
+            Path file = plan.resolveSibling("entries").resolve(id + ".md");
+            if (!Files.exists(file)) {
+                write(file, "# " + id + "\n\n## Goal\n\ng\n\n## Verify\n\nv\n\n## Next action\n\nn\n\n## Why\n\n-\n");
+            }
+        }
+        return plan;
     }
 
     /** Turns {@code root} into a git repo with everything in it staged, so {@code git ls-files} sees it. */
