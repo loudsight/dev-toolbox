@@ -1,4 +1,4 @@
-| id | goal | tree | status | sha | verify | next action | serves | class | why | modules | blocked-by |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| T-M | unknown class | - | ready | - | mvn | dispatch | none | urgent |
-| T-D | bad fixed-date | - | ready | - | mvn | dispatch | none | fixed-date due 2026-02-30 est 2d |
+| id | status | class | serves | modules | blocked-by | sha | title | entry |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| T-M | ready | urgent | none | - | - | - | unknown class | entries/T-M.md |
+| T-D | ready | fixed-date due 2026-02-30 est 2d | none | - | - | - | bad fixed-date | entries/T-D.md |

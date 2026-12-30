@@ -30,12 +30,12 @@ class CoordNextEngineTest {
     private static final String HEADER = """
             # Plan
 
-            | id | status | class | serves | modules | blocked-by | sha | title |
-            |---|---|---|---|---|---|---|---|
+            | id | status | class | serves | modules | blocked-by | sha | title | entry |
+            |---|---|---|---|---|---|---|---|---|
             """;
 
     private static String row(String id, String status, String entryClass, String serves) {
-        return "| " + id + " | " + status + " | " + entryClass + " | " + serves + " | mod-" + id + " | - | - | t |\n";
+        return "| " + id + " | " + status + " | " + entryClass + " | " + serves + " | mod-" + id + " | - | - | t | entries/" + id + ".md |\n";
     }
 
     private static String ledger(int engine, int other) {

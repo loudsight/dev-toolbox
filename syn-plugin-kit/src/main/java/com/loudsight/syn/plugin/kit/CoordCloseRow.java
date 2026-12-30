@@ -2,6 +2,7 @@ package com.loudsight.syn.plugin.kit;
 
 import com.loudsight.syn.core.SynConfig;
 import com.loudsight.syn.core.coord.CoordPlan;
+import com.loudsight.syn.core.coord.CoordPlanLint;
 import com.loudsight.syn.core.coord.CoordRowClose;
 import com.loudsight.syn.core.coord.CoordSettings;
 import com.loudsight.syn.core.coord.DoneArchive;
@@ -26,7 +27,6 @@ import com.loudsight.syn.spi.Tier;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -51,7 +51,7 @@ import picocli.CommandLine.Parameters;
  * Closes one row of the coordinator plan ({@code coord.plan}) after it landed or was dropped. Hand
  * closes left the plan wrong in the same few ways: sha columns naming the
  * pre-rebase commit, landed rows kept as {@code running}, Open items about a landed row never removed, landed trees never
- * swept. This deletes the row (and a pointer row's entry file): a finished row leaves the plan in the session that
+ * swept. This deletes the row (and its entry file): a finished row leaves the plan in the session that
  * closes it. While another row or an Open item no {@code --evidence} removes still names it, the close is not refused
  * but the row is kept, with its status and branch sha set and what names it listed; run again once that is resolved, or
  * pass {@code --force}. The sha is resolved from the tree's HEAD by subject and patch-id when not given. It reports
@@ -62,7 +62,7 @@ import picocli.CommandLine.Parameters;
  * {@code --status dropped} appends a {@code reopened} marker instead, and for a row an earlier close deleted does only
  * that), lists the entries the landing unblocks, and with {@code --commit-kb} commits the plan path (and the ledger,
  * when it is in the same kb clone, and a deleted entry file) alone in kb. Dry run unless {@code --apply}. The only
- * files it deletes are a pointer row's entry file and, through the tree removal, the row's tree: caches under
+ * files it deletes are the row's entry file and, through the tree removal, the row's tree: caches under
  * {@code .syn-cache} belong to no row. It never
  * pushes, never removes a dropped row's tree and never rewrites the Handover.
  *
@@ -90,7 +90,7 @@ public final class CoordCloseRow implements SynCommand {
             + "cell and ledger line record OWNER/NAME@SHA")
     @Nullable String externalRepo;
 
-    @Option(names = "--tree", paramLabel = "PATH", description = "The row's tree (default: the row's tree cell)")
+    @Option(names = "--tree", paramLabel = "PATH", description = "The row's tree, for its HEAD and removal (default: none)")
     @Nullable Path tree;
 
     @Option(names = "--status", paramLabel = "STATUS", description = "landed (default) or dropped; a dropped row's tree is never removed")
@@ -252,6 +252,7 @@ public final class CoordCloseRow implements SynCommand {
         Path file = (plan == null ? context.repoRoot().resolve(settings.plan()) : plan).toAbsolutePath().normalize();
         PlanFile planFile = PlanFile.read(file);
         CoordPlan parsed = CoordPlan.parse(planFile.content());
+        CoordPlanLint.requireEntryColumn(parsed);
         PlanFile.Kb kb = checkedKb(planFile);
         Opened opened = new Opened(planFile, parsed, kb, checkedLedger(context, kb),
                 today == null ? LocalDate.now(ZoneOffset.UTC) : today, mutate);
@@ -275,7 +276,7 @@ public final class CoordCloseRow implements SynCommand {
         CoordPlan.Row row = CoordRowClose.row(parsed, rowId);
         CoordPlan.Table table = parsed.table().orElseThrow();
         String shaCell = CoordRowClose.unquote(row.cell(table, "sha").orElse(""));
-        Path treeDir = treeOf(row, table, main);
+        Path treeDir = givenTree();
         Landing landing = landing(main, treeDir, shaCell);
         List<String> shas = shas(landing.full(), landing.treeHead(), shaCell);
         CoordRowClose.Outcome outcome = CoordRowClose.close(parsed, new CoordRowClose.Request(rowId, status,
@@ -384,12 +385,12 @@ public final class CoordCloseRow implements SynCommand {
     }
 
     /**
-     * The entry file of a pointer row this close deletes (only when the row itself goes), or null: a legacy table, a
+     * The entry file this close deletes (only when the row itself goes), or null: a
      * row that stays, or no such file.
      */
     private static @Nullable Path removedEntry(CoordPlan.Table table, CoordPlan.Row row,
             CoordRowClose.Outcome outcome, Path plan) {
-        if (table.column("entry") < 0 || !"deleted".equals(outcome.newStatus())) {
+        if (!"deleted".equals(outcome.newStatus())) {
             return null;
         }
         Path entry = EntryFiles.resolve(Objects.requireNonNull(plan.getParent(), "absolute path"),
@@ -485,24 +486,16 @@ public final class CoordCloseRow implements SynCommand {
         return kb;
     }
 
-    private @Nullable Path treeOf(CoordPlan.Row row, CoordPlan.Table table, Path main) {
-        if (tree != null) {
-            Path given = tree.toAbsolutePath().normalize();
-            if (!Files.isDirectory(given)) {
-                throw new CoordRowClose.Refusal("no tree at " + given);
-            }
-            return given;
-        }
-        String cell = CoordRowClose.unquote(row.cell(table, "tree").orElse(""));
-        if (cell.isEmpty() || "-".equals(cell)) {
+    /** {@code --tree}, or null when it was not given. */
+    private @Nullable Path givenTree() {
+        if (tree == null) {
             return null;
         }
-        try {
-            Path candidate = main.resolve(cell).normalize();
-            return Files.isDirectory(candidate) ? candidate : null;
-        } catch (InvalidPathException e) {
-            return null;
+        Path given = tree.toAbsolutePath().normalize();
+        if (!Files.isDirectory(given)) {
+            throw new CoordRowClose.Refusal("no tree at " + given);
         }
+        return given;
     }
 
     private @Nullable String head(Path dir) {

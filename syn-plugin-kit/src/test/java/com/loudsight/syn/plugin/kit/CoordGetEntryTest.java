@@ -32,7 +32,7 @@ class CoordGetEntryTest {
         Fixtures.write(root.resolve("kb/PROJECT_OBJECTIVES.md"), fixture("tags/objectives.md"));
         Fixtures.write(root.resolve("kb/PROJECT_ROADMAP.md"), fixture("tags/roadmap.md"));
         Fixtures.write(root.resolve(".syn/config.properties"), config);
-        return Fixtures.write(root.resolve("plan.md"), fixture("tags/plan-get-entry.md"));
+        return Fixtures.entries(Fixtures.write(root.resolve("plan.md"), fixture("tags/plan-get-entry.md")));
     }
 
     private static Result get(Path root, Path plan, String id) throws Exception {
@@ -81,7 +81,7 @@ class CoordGetEntryTest {
     }
 
     @Test
-    void aShortLegacyRowPrintsUntaggedAndExitsZero(@TempDir Path root) throws Exception {
+    void anUntaggedRowPrintsUntaggedAndExitsZero(@TempDir Path root) throws Exception {
         Path plan = setUp(root, "");
 
         Result result = get(root, plan, "T-OLD");
@@ -110,9 +110,8 @@ class CoordGetEntryTest {
         assertTrue(found.contains("  step-gate: revenue, active, outcome - Confirm store approval."), result.stdout());
         assertTrue(found.contains("  obj-infra: infra, active, not an outcome - 2. Deployment Automation"),
                 result.stdout());
-        assertTrue(found.contains("why: owner 2026-11-20"), result.stdout());
+        assertTrue(found.contains("entry: entries/T-L.md"), result.stdout());
         assertTrue(found.contains("modules: syn-plugin-repo, backend-server"), result.stdout());
-        assertTrue(found.contains("verify: `mvn -o verify`"), result.stdout());
     }
 
     @Test
@@ -167,15 +166,11 @@ class CoordGetEntryTest {
     void findingsAreOnlyThoseConcerningTheRow(@TempDir Path root) throws Exception {
         Path plan = setUp(root, "");
 
-        Result missing = get(root, plan, "T-W");
-        Result legacy = get(root, plan, "T-OLD");
+        Result untagged = get(root, plan, "T-OLD");
 
-        assertTrue(lines(missing).contains("findings:"), missing.stdout());
-        assertTrue(missing.stdout().contains("  line 16: why-missing: T-W is enabler"), missing.stdout());
-        assertFalse(missing.stdout().contains("T-OLD"), missing.stdout());
-        assertTrue(legacy.stdout().contains("  line 13: untagged: T-OLD"), legacy.stdout());
-        assertTrue(legacy.stdout().contains("  line 13: class-missing: T-OLD"), legacy.stdout());
-        assertFalse(legacy.stdout().contains("why-missing"), legacy.stdout());
+        assertTrue(lines(untagged).contains("findings:"), untagged.stdout());
+        assertTrue(untagged.stdout().contains("  line 13: untagged: T-OLD"), untagged.stdout());
+        assertTrue(untagged.stdout().contains("  line 13: class-missing: T-OLD"), untagged.stdout());
         assertTrue(lines(get(root, plan, "T-L")).contains("findings: none"));
     }
 
@@ -200,7 +195,6 @@ class CoordGetEntryTest {
         assertEquals("T-F", json.path("id").asString(""));
         assertEquals(15, json.path("line").asInt(0));
         assertEquals("blocked", json.path("status").asString(""));
-        assertEquals("wait", json.path("nextAction").asString(""));
         assertEquals("fixed-date", json.path("class").path("kind").asString(""));
         assertEquals("2026-12-31", json.path("class").path("dueDate").asString(""));
         assertEquals(3, json.path("class").path("estimateDays").asInt(0));
@@ -268,16 +262,27 @@ class CoordGetEntryTest {
     }
 
     @Test
-    void jsonCarriesThePointerEntryAndALegacyRowHasNone(@TempDir Path root) throws Exception {
+    void jsonCarriesThePointerEntry(@TempDir Path root) throws Exception {
         Path plan = pointerPlan(root);
         JsonNode pointer = json(root, "T-P", "--plan", plan.toString());
-        Path legacyPlan = setUp(root, "");
-        JsonNode legacy = json(root, "T-OLD", "--plan", legacyPlan.toString());
 
         assertEquals("entries/T-P.md", pointer.path("entry").path("cell").asString(""));
         assertTrue(pointer.path("entry").path("exists").asBoolean(false), pointer.toString());
         assertTrue(pointer.path("entry").path("body").asString("").contains("Do the pointer thing."));
-        assertTrue(legacy.path("entry").isMissingNode(), legacy.toString());
+    }
+
+    @Test
+    void aPlanWithNoEntryColumnIsRefusedNamingTheRequiredShape(@TempDir Path root) throws Exception {
+        Path plan = Fixtures.write(root.resolve("plan.md"), """
+                | id | status | sha |
+                |---|---|---|
+                | T-A | ready | - |
+                """);
+
+        Result result = get(root, plan, "T-A");
+
+        assertEquals(2, result.exit(), result.stdout());
+        assertTrue(result.stderr().contains("naming entries/<ID>.md in each row"), result.stderr());
     }
 
     @Test

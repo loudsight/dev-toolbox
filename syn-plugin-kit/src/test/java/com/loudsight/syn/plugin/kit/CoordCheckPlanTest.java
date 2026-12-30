@@ -44,6 +44,9 @@ class CoordCheckPlanTest {
     private static Result check(Path root, String name) throws Exception {
         String sha = commitRepo(root);
         Path plan = Fixtures.write(root.resolve("plan.md"), fixture(name, root, sha));
+        if (!name.startsWith("pointer")) {
+            Fixtures.entries(plan);
+        }
         return Fixtures.run(new CoordCheckPlan(), root, plan.toString());
     }
 
@@ -73,7 +76,7 @@ class CoordCheckPlanTest {
     void aPlanOverTheSizeLimitIsADefect(@TempDir Path root) throws Exception {
         String sha = commitRepo(root);
         String big = fixture("clean.md", root, sha) + "\n" + "x".repeat(40_001) + "\n";
-        Path plan = Fixtures.write(root.resolve("plan.md"), big);
+        Path plan = Fixtures.entries(Fixtures.write(root.resolve("plan.md"), big));
 
         Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
 
@@ -102,7 +105,8 @@ class CoordCheckPlanTest {
     @Test
     void aLandedRowWithAnExternalRepoShaHasNoShaFinding(@TempDir Path root) throws Exception {
         commitRepo(root);
-        Path plan = Fixtures.write(root.resolve("plan.md"), landed(fixture("clean.md", root, "loudsight/ai-dev-kit@1b80a155")));
+        Path plan = Fixtures.entries(
+                Fixtures.write(root.resolve("plan.md"), landed(fixture("clean.md", root, "loudsight/ai-dev-kit@1b80a155"))));
 
         Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
 
@@ -131,14 +135,6 @@ class CoordCheckPlanTest {
     }
 
     @Test
-    void aRunningRowWhoseTreeDoesNotExistIsReported(@TempDir Path root) throws Exception {
-        Result result = check(root, "missing-tree.md");
-
-        assertEquals(1, result.exit());
-        assertEquals(List.of("line 15: running-tree-missing: T-B /no/such/coord-tree"), lines(result));
-    }
-
-    @Test
     void aHandoverInThePlanIsReported(@TempDir Path root) throws Exception {
         Result result = check(root, "handover-undated.md");
 
@@ -152,6 +148,7 @@ class CoordCheckPlanTest {
         String sha = commitRepo(root);
         Path plan = Fixtures.write(root.resolve("plan.md"),
                 "**PRIORITY OBJECTIVE (fixture):** finish the widget.\n\n" + fixture("clean.md", root, sha));
+        Fixtures.entries(plan);
 
         assertEquals(0, Fixtures.run(new CoordCheckPlan(), root, plan.toString()).exit(), "no handover file");
 
@@ -186,7 +183,7 @@ class CoordCheckPlanTest {
         Result result = check(root, "bad-columns.md");
 
         assertEquals(1, result.exit());
-        assertEquals(List.of("line 16: row-columns: T-C has 8 cells, header has 7"), lines(result));
+        assertEquals(List.of("line 16: row-columns: T-C has 6 cells, header has 5"), lines(result));
     }
 
     @Test
@@ -196,7 +193,7 @@ class CoordCheckPlanTest {
         git(root, "init", "-q", "--bare", root.resolve("origin.git").toString());
         git(root, "remote", "add", "origin", root.resolve("origin.git").toString());
         git(root, "push", "-q", "origin", "master");
-        Path plan = Fixtures.write(root.resolve("plan.md"), landed(fixture("clean.md", root, pushed)));
+        Path plan = Fixtures.entries(Fixtures.write(root.resolve("plan.md"), landed(fixture("clean.md", root, pushed))));
         assertEquals(List.of(), shaLines(Fixtures.run(new CoordCheckPlan(), root, plan.toString())));
 
         Fixtures.write(root.resolve("g.txt"), "y\n");
@@ -213,7 +210,7 @@ class CoordCheckPlanTest {
 
     @Test
     void withoutARepoTheShaCheckIsSkippedWithAWarning(@TempDir Path root) throws Exception {
-        Path plan = Fixtures.write(root.resolve("plan.md"), fixture("bad-sha.md", root, "unused"));
+        Path plan = Fixtures.entries(Fixtures.write(root.resolve("plan.md"), fixture("bad-sha.md", root, "unused")));
 
         Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
 
@@ -224,7 +221,7 @@ class CoordCheckPlanTest {
     @Test
     void theDefaultPlanIsKbPlansCoordinatorPlanUnderTheRepoRoot(@TempDir Path root) throws Exception {
         String sha = commitRepo(root);
-        Fixtures.write(root.resolve("kb/plans/coordinator-plan.md"), fixture("unknown-status.md", root, sha));
+        Fixtures.entries(Fixtures.write(root.resolve("kb/plans/coordinator-plan.md"), fixture("unknown-status.md", root, sha)));
 
         Result result = Fixtures.run(new CoordCheckPlan(), root);
 
@@ -265,14 +262,12 @@ class CoordCheckPlanTest {
                 "coord.objectives=docs/obj.md\ncoord.roadmap=docs/road.md\ncoord.fixed-date.buffer-days=2\n");
         Fixtures.write(root.resolve("docs/obj.md"), fixture("tags/objectives.md", root, sha));
         Fixtures.write(root.resolve("docs/road.md"), fixture("tags/roadmap.md", root, sha));
-        Path plan = Fixtures.write(root.resolve("plan.md"), fixture("clean.md", root, sha).replace(
-                "| T-C | goal c with `a|b` code | - | ready | - | mvn | dispatch |",
-                "| T-C | goal c with `a|b` code | - | ready | - | mvn | dispatch | obj-infra | fixed-date due 2026-11-24 est 3d |")
-                .replace("| next action |", "| next action | serves | class |").replace("|---|---|---|---|---|---|---|",
-                        "|---|---|---|---|---|---|---|---|---|")
-                .replace("| mvn | none |", "| mvn | none | none | ops |")
-                .replace("| T-B | goal b | " + root + " | running | - | mvn | wait |",
-                        "| T-B | goal b | " + root + " | running | - | mvn | wait | none | ops |"));
+        Path plan = Fixtures.entries(Fixtures.write(root.resolve("plan.md"), fixture("clean.md", root, sha)
+                .replace("| id | status |", "| id | status | serves | class |")
+                .replace("| --- | --- | --- | --- | --- |", "| --- | --- | --- | --- | --- | --- | --- |")
+                .replace("| T-A | done-unlanded 2026-11-15 |", "| T-A | done-unlanded 2026-11-15 | none | ops |")
+                .replace("| T-B | running |", "| T-B | running | none | ops |")
+                .replace("| T-C | ready |", "| T-C | ready | obj-infra | fixed-date due 2026-11-24 est 3d |")));
 
         Result early = Fixtures.run(new CoordCheckPlan(), root, plan.toString(), "--today", "2026-11-19");
         Result late = Fixtures.run(new CoordCheckPlan(), root, plan.toString(), "--today", "2026-11-20");
@@ -291,7 +286,7 @@ class CoordCheckPlanTest {
         git(root, "add", "kb/PROJECT_OBJECTIVES.md");
         git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "ids");
         Fixtures.write(root.resolve("kb/PROJECT_OBJECTIVES.md"), fixture("tags/objectives-removed.md", root, sha));
-        Path plan = Fixtures.write(root.resolve("plan.md"), fixture("handover-undated.md", root, sha));
+        Path plan = Fixtures.entries(Fixtures.write(root.resolve("plan.md"), fixture("handover-undated.md", root, sha)));
 
         Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
 
@@ -317,8 +312,8 @@ class CoordCheckPlanTest {
             ## Open items
             @ITEMS@
 
-            | id | goal | tree | status | sha | verify | next action | blocked-by |
-            |---|---|---|---|---|---|---|---|
+            | id | status | sha | entry | blocked-by |
+            |---|---|---|---|---|
             """;
 
     private static final String POINTER_HEAD = """
@@ -338,17 +333,12 @@ class CoordCheckPlanTest {
 
     private static Path guardPlan(Path root, String items, String... rows) throws IOException {
         reasonFieldOn(root);
-        return Fixtures.write(root.resolve("plan.md"),
-                GUARD_HEAD.replace("@ITEMS@", items) + String.join("", rows));
+        return Fixtures.entries(Fixtures.write(root.resolve("plan.md"),
+                GUARD_HEAD.replace("@ITEMS@", items) + String.join("", rows)));
     }
 
     private static String guardRow(String id, String status, String blockedBy) {
-        return guardRow(id, status, "go", blockedBy);
-    }
-
-    private static String guardRow(String id, String status, String nextAction, String blockedBy) {
-        return "| " + id + " | goal | - | " + status + " | - | mvn | " + nextAction
-                + " | " + blockedBy + " |\n";
+        return "| " + id + " | " + status + " | - | entries/" + id + ".md | " + blockedBy + " |\n";
     }
 
     private static Path pointerPlan(Path root, String status, String entry) throws IOException {
@@ -361,11 +351,6 @@ class CoordCheckPlanTest {
     private static String entry(String goal, String nextAction) {
         return "# T-A\n\n## Goal\n\n" + goal + "\n\n## Verify\n\nv\n\n## Next action\n\n" + nextAction
                 + "\n\n## Why\n\n-\n";
-    }
-
-    private static Result legacyAction(Path root, String nextAction) throws Exception {
-        Path plan = guardPlan(root, "- [ ] item (src; 2026-11-25)", guardRow("T-A", "ready", nextAction, "-"));
-        return Fixtures.run(new CoordCheckPlan(), root, plan.toString());
     }
 
     private static Result pointerAction(Path root, String nextAction) throws Exception {
@@ -430,7 +415,7 @@ class CoordCheckPlanTest {
     void aLandedOrDroppedRowStillInTheTableIsADefect(@TempDir Path root) throws Exception {
         String sha = commitRepo(root);
         Path plan = guardPlan(root, "- [ ] item (src; 2026-11-25)",
-                "| T-A | goal | - | landed 2026-11-27 | `" + sha + "` | mvn | go | - |\n",
+                "| T-A | landed 2026-11-27 | `" + sha + "` | entries/T-A.md | - |\n",
                 guardRow("T-B", "dropped", "-"), guardRow("T-C", "ready", "-"));
 
         Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
@@ -476,19 +461,30 @@ class CoordCheckPlanTest {
     }
 
     @Test
-    void aReadyLegacyRowWithBareReasonNoneIsRefused(@TempDir Path root) throws Exception {
-        Result result = legacyAction(root, "reviewer: none");
+    void aReadyPointerRowWithBareReasonNoneIsRefused(@TempDir Path root) throws Exception {
+        Result result = pointerAction(root, "reviewer: none");
 
         assertEquals(1, result.exit(), result.stderr());
         assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(result), result.stdout());
     }
 
     @Test
-    void aReadyPointerRowWithBareReasonNoneIsRefused(@TempDir Path root) throws Exception {
-        Result result = pointerAction(root, "reviewer: none");
+    void aPlanWithNoEntryColumnIsReportedNamingTheMigration(@TempDir Path root) throws Exception {
+        Path plan = Fixtures.write(root.resolve("plan.md"), """
+                ## Open items
+                - [ ] item (src; 2026-11-25)
+
+                | id | tree | status | sha |
+                |---|---|---|---|
+                | T-A | - | ready | - |
+                """);
+
+        Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());
 
         assertEquals(1, result.exit(), result.stderr());
-        assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(result), result.stdout());
+        assertEquals(List.of("line 4: table-column-missing: entry: the entries table has no entry column; add one, "
+                + "naming entries/<ID>.md in each row (that file holds the goal, verify, next action and why)"),
+                lines(result), result.stdout());
     }
 
     @Test
@@ -507,37 +503,26 @@ class CoordCheckPlanTest {
     }
 
     @Test
-    void aReadyRowWithAReasonNoneReasonPassesInBothTableShapes(@TempDir Path root) throws Exception {
-        Result legacy = legacyAction(root, "reviewer: none (sign-in and secrets)");
+    void aReadyRowWithAReasonNoneReasonPasses(@TempDir Path root) throws Exception {
         Result pointer = pointerAction(root, "reviewer: none (sign-in and secrets)");
 
-        assertEquals("", legacy.stdout());
-        assertEquals(0, legacy.exit(), legacy.stderr());
         assertEquals("", pointer.stdout());
         assertEquals(0, pointer.exit(), pointer.stderr());
     }
 
     @Test
     void aReadyRowWithNoReasonFieldPasses(@TempDir Path root) throws Exception {
-        Result legacy = legacyAction(root, "dispatch");
         Result pointer = pointerAction(root, "dispatch");
 
-        assertEquals("", legacy.stdout());
-        assertEquals(0, legacy.exit(), legacy.stderr());
         assertEquals("", pointer.stdout());
         assertEquals(0, pointer.exit(), pointer.stderr());
     }
 
     @Test
-    void aBlockedRowWithBareReasonNonePassesInBothTableShapes(@TempDir Path root) throws Exception {
-        Path legacyPlan = guardPlan(root, "- [ ] item (src; 2026-11-25)",
-                guardRow("T-A", "blocked", "reviewer: none", "-"));
-        Result legacy = Fixtures.run(new CoordCheckPlan(), root, legacyPlan.toString());
+    void aBlockedRowWithBareReasonNonePasses(@TempDir Path root) throws Exception {
         Path pointerFile = pointerPlan(root, "blocked", entry("-", "reviewer: none"));
         Result pointer = Fixtures.run(new CoordCheckPlan(), root, pointerFile.toString());
 
-        assertEquals("", legacy.stdout());
-        assertEquals(0, legacy.exit(), legacy.stderr());
         assertEquals("", pointer.stdout());
         assertEquals(0, pointer.exit(), pointer.stderr());
     }
@@ -553,7 +538,7 @@ class CoordCheckPlanTest {
     }
 
     @Test
-    void reasonNoneSpellingsAreJudgedInALegacyNextAction(@TempDir Path root) throws Exception {
+    void reasonNoneSpellingsAreJudgedInANextAction(@TempDir Path root) throws Exception {
         for (String action : List.of(
                 "reviewer: none (sign-in and secrets)",
                 "reviewer: none (security: includes the /admin change). More text",
@@ -565,7 +550,7 @@ class CoordCheckPlanTest {
                 "reviewer: nonexistent",
                 "reviewer: none\\|read\\|edit",
                 "`reviewer: none|read|edit`")) {
-            Result result = legacyAction(root, action);
+            Result result = pointerAction(root, action);
 
             assertEquals("", result.stdout(), action);
             assertEquals(0, result.exit(), action + ": " + result.stderr());
@@ -577,7 +562,7 @@ class CoordCheckPlanTest {
                 "reviewer: none ()",
                 "reviewer: none ( )",
                 "Reviewer: NONE")) {
-            Result result = legacyAction(root, action);
+            Result result = pointerAction(root, action);
 
             assertEquals(1, result.exit(), action);
             assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(result), action + ": " + result.stdout());
@@ -611,7 +596,7 @@ class CoordCheckPlanTest {
 
     @Test
     void aRowWithAnyBareReasonNoneIsReportedOnce(@TempDir Path root) throws Exception {
-        Result result = legacyAction(root, "reviewer: none (deploy). Then reviewer: none");
+        Result result = pointerAction(root, "reviewer: none (deploy). Then reviewer: none");
 
         assertEquals(1, result.exit(), result.stderr());
         assertEquals(List.of("line 8: " + REASON_NONE_DEFECT), lines(result), result.stdout());
@@ -619,7 +604,7 @@ class CoordCheckPlanTest {
 
     @Test
     void withoutTheReasonFieldSettingABareReasonNoneIsNotADefect(@TempDir Path root) throws Exception {
-        Path plan = guardPlan(root, "- [ ] item (src; 2026-11-25)", guardRow("T-A", "ready", "reviewer: none", "-"));
+        Path plan = pointerPlan(root, "ready", entry("-", "reviewer: none"));
         Files.delete(root.resolve(".syn/config.properties"));
 
         Result result = Fixtures.run(new CoordCheckPlan(), root, plan.toString());

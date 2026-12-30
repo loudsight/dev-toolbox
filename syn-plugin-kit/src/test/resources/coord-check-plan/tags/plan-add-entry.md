@@ -8,10 +8,10 @@
 
 ## Entries
 
-| id | goal | tree | status | sha | verify | next action | serves | class | why | modules | blocked-by |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| T-L | enabler work | - | ready | - | mvn | dispatch | obj-revenue | enabler | owner 2026-11-20 | mod-a | - |
-| T-T | tooling work | - | blocked | - | mvn | wait | none | tooling | - | - | T-L |
+| id | status | class | serves | modules | blocked-by | sha | title | entry |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| T-L | ready | enabler | obj-revenue | mod-a | - | - | enabler work | entries/T-L.md |
+| T-T | blocked | tooling | none | - | T-L | - | tooling work | entries/T-T.md |
 
 ## Decisions
 

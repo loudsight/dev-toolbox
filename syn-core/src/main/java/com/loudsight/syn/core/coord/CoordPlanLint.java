@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
  * The structural rules the coordinate skill ({@code .claude/skills/coordinate/SKILL.md} § Task table and Round step
  * 8) sets for its plan, checked without judgment: row statuses from the allowed set, no {@code landed} or
  * {@code dropped} row left in the table, a {@code landed} row's sha
- * present in the repo, a {@code running} row's tree on disk, unique row ids, no Handover paragraph (it lives in its own optional handover file), Open items
+ * present in the repo, an {@code entry} column (rows point at {@code entries/<ID>.md}), unique row ids, no Handover paragraph (it lives in its own optional handover file), Open items
  * shaped {@code - [ ] <item> (source; date)} and not left ticked, row cell counts matching the header, no raw
  * merge-conflict markers, and a ready row's {@code <field>: none} without its one-line reason (the field named by {@code coord.reason-field}, off by default). With an objective
  * registry it also checks the prioritisation tags ({@link CoordTagLint}). It never edits the plan.
@@ -29,12 +29,10 @@ public final class CoordPlanLint {
     /** The task-table statuses the skill allows; the first word of the status cell must be one of these. */
     public static final Set<String> STATUSES = RowStatus.words();
 
-    private static final List<String> REQUIRED_COLUMNS = List.of("id", "tree", "status", "sha");
-    /**
-     * A pointer table (header has an {@code entry} column, rows point at {@code entries/<ID>.md}) has no tree column;
-     * the running tree is the dispatcher's business there, so the running-tree check does not apply.
-     */
-    private static final List<String> POINTER_REQUIRED_COLUMNS = List.of("id", "status", "sha", "entry");
+    private static final List<String> REQUIRED_COLUMNS = List.of("id", "status", "sha", "entry");
+    /** What a plan of the retired row shape (no {@code entry} column) is told. */
+    static final String NO_ENTRY_COLUMN = "the entries table has no entry column; add one, naming entries/<ID>.md "
+            + "in each row (that file holds the goal, verify, next action and why)";
     private static final Pattern DATED_PARENTHESIS = Pattern.compile("\\([^()]*\\d{4}-\\d{2}-\\d{2}[^()]*\\)");
     private static final Pattern SHA = Pattern.compile("[0-9a-f]{7,40}");
     /** A sha landed in another repo ({@code coord-close-row --external-repo}): {@code owner/name@sha}, not looked up here. */
@@ -66,9 +64,6 @@ public final class CoordPlanLint {
         default boolean onOrigin(String sha) {
             return true;
         }
-
-        /** Whether the tree path written in a row (absolute, or relative to the repo root) is a directory. */
-        boolean treeExists(String tree);
 
         /** The day date rules are judged on; the clock seam ({@code --today}). */
         default LocalDate today() {
@@ -107,13 +102,20 @@ public final class CoordPlanLint {
     private CoordPlanLint() {
     }
 
+    /** Refuses a plan whose entries table has no {@code entry} column; a plan with no table passes. */
+    public static void requireEntryColumn(CoordPlan plan) {
+        plan.table().filter(table -> table.column("entry") < 0).ifPresent(table -> {
+            throw new CoordRowClose.Refusal("line " + table.headerLine() + ": " + NO_ENTRY_COLUMN);
+        });
+    }
+
     /** Every finding in {@code plan}, ordered by line. */
     public static List<Finding> lint(CoordPlan plan, Environment environment) {
         return lint(plan, environment, null);
     }
 
     /**
-     * As {@link #lint(CoordPlan, Environment)}; with {@code plansDir} (the plan's directory) a pointer table's entry
+     * As {@link #lint(CoordPlan, Environment)}; with {@code plansDir} (the plan's directory) the entry
      * files are checked too ({@code entry-missing}, {@code entry-orphan}, {@code entry-section-missing}).
      */
     public static List<Finding> lint(CoordPlan plan, Environment environment, @Nullable Path plansDir) {
@@ -222,37 +224,21 @@ public final class CoordPlanLint {
             if (RowStatus.LANDED.is(status)) {
                 landedSha(table, row, id, environment, findings);
             }
-            if (RowStatus.RUNNING.is(status)) {
-                runningTree(table, row, id, environment, findings);
-            }
-            if (RowStatus.READY.is(status)) {
-                reasonFieldCheck(table, row, id, environment.settings(), findings);
-            }
-        }
-    }
-
-    /** A legacy row records the field in its next-action cell; a pointer row's entry text is checked in EntryFiles. */
-    private static void reasonFieldCheck(CoordPlan.Table table, CoordPlan.Row row, String id, CoordSettings settings,
-            List<Finding> findings) {
-        if (table.column("entry") < 0) {
-            ReasonField.lint(settings, row.line(), id, row.cell(table, "next action").orElse(""), findings);
         }
     }
 
     private static void requiredColumns(CoordPlan.Table table, List<Finding> findings) {
-        boolean pointer = table.column("entry") >= 0;
-        for (String column : pointer ? POINTER_REQUIRED_COLUMNS : REQUIRED_COLUMNS) {
+        for (String column : REQUIRED_COLUMNS) {
             if (table.column(column) < 0) {
-                findings.add(new Finding(table.headerLine(), "table-column-missing", column));
+                findings.add(new Finding(table.headerLine(), "table-column-missing",
+                        "entry".equals(column) ? "entry: " + NO_ENTRY_COLUMN : column));
             }
         }
     }
 
     private static void rowShape(CoordPlan.Table table, CoordPlan.Row row, String id, Map<String, Integer> firstLine,
             List<Finding> findings) {
-        int nextAction = table.column("next action");
-        int minimum = nextAction < 0 ? table.header().size() : nextAction + 1;
-        if (row.cells().size() > table.header().size() || row.cells().size() < minimum) {
+        if (row.cells().size() != table.header().size()) {
             findings.add(new Finding(row.line(), "row-columns",
                     id + " has " + row.cells().size() + " cells, header has " + table.header().size()));
         }
@@ -287,17 +273,6 @@ public final class CoordPlanLint {
             findings.add(new Finding(row.line(), "landed-sha-unknown", id + " " + sha));
         } else if (environment.hasRepo() && environment.hasOrigin() && !environment.onOrigin(sha)) {
             findings.add(new Finding(row.line(), "landed-sha-unpushed", id + " " + sha));
-        }
-    }
-
-    private static void runningTree(CoordPlan.Table table, CoordPlan.Row row, String id, Environment environment,
-            List<Finding> findings) {
-        if (table.column("entry") >= 0) {
-            return;
-        }
-        String tree = unquote(row.cell(table, "tree").orElse(""));
-        if (tree.isEmpty() || "-".equals(tree) || !environment.treeExists(tree)) {
-            findings.add(new Finding(row.line(), "running-tree-missing", id + " " + (tree.isEmpty() ? "-" : tree)));
         }
     }
 

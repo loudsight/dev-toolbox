@@ -200,11 +200,11 @@ public final class BacklogMove {
         return edited;
     }
 
-    /** The cell a row's gate goes in: its title, else its goal. */
+    /** The cell a row's gate goes in: its title. */
     private static int gateColumn(CoordPlan.Table table, CoordPlan.Row row) {
-        int column = table.column("title") >= 0 ? table.column("title") : table.column("goal");
+        int column = table.column("title");
         if (column < 0 || column >= row.cells().size()) {
-            throw new CoordRowClose.Refusal("line " + row.line() + " has no title or goal cell to carry the gate");
+            throw new CoordRowClose.Refusal("line " + row.line() + " has no title cell to carry the gate");
         }
         return column;
     }

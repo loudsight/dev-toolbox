@@ -72,8 +72,6 @@ public final class CoordAddEntry implements SynCommand {
     @Option(names = "--next-action", paramLabel = "TEXT", description = "The next action (default: -)")
     @Nullable String nextAction;
 
-    @Option(names = "--tree", paramLabel = "TEXT", description = "The entry's tree (default: -)")
-    @Nullable String tree;
 
     @Option(names = "--plan", paramLabel = "FILE",
             description = "The plan (default: coord.plan, kb/plans/coordinator-plan.md under the repo root)")
@@ -139,7 +137,7 @@ public final class CoordAddEntry implements SynCommand {
 
     private int add(Context context) {
         EntryAdd.Request request = new EntryAdd.Request(id, goal, verify, modules, tags.entryClass, tags.due,
-                tags.estimate, tags.serves, tags.why, tags.blockedBy, nextAction, tree);
+                tags.estimate, tags.serves, tags.why, tags.blockedBy, nextAction);
         EntryAdd.validate(request);
         Path root = context.repoRoot();
         boolean mutate = apply && !context.dryRun();
@@ -211,7 +209,7 @@ public final class CoordAddEntry implements SynCommand {
     }
 
     /**
-     * The entry file a pointer table's new row needs (beside the plan), or null when there is none to write. Refused
+     * The entry file a new row needs (beside the plan), or null when there is none to write. Refused
      * when a file is already there (an orphan or another writer's).
      */
     private static @Nullable Path entryFile(PlanFile planFile, EntryAdd.Outcome outcome) {

@@ -2,7 +2,6 @@ package com.loudsight.syn.core.coord;
 
 import com.loudsight.scriptkit.Cmd;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 
 /**
@@ -12,23 +11,21 @@ import java.nio.file.Path;
 public final class GitPlanEnvironment implements CoordPlanLint.Environment {
 
     private final Path repo;
-    private final Path treeBase;
     private final String originBranch;
     private final boolean hasRepo;
     private final boolean hasOrigin;
 
     /** As below, for a repo whose work lands on {@code master}. */
-    public GitPlanEnvironment(Path repo, Path treeBase) {
-        this(repo, treeBase, "master");
+    public GitPlanEnvironment(Path repo, Path ignoredTreeBase) {
+        this(repo, ignoredTreeBase, "master");
     }
 
     /**
-     * {@code repo} is where shas are looked up; relative tree paths resolve against {@code treeBase}; {@code branch}
-     * is the branch whose {@code origin/} ref counts as pushed.
+     * {@code repo} is where shas are looked up; {@code branch} is the branch whose {@code origin/} ref counts as
+     * pushed.
      */
-    public GitPlanEnvironment(Path repo, Path treeBase, String branch) {
+    public GitPlanEnvironment(Path repo, Path ignoredTreeBase, String branch) {
         this.repo = repo;
-        this.treeBase = treeBase;
         this.originBranch = "refs/remotes/origin/" + branch;
         this.hasRepo = Files.isDirectory(repo) && git("rev-parse", "--git-dir").ok();
         this.hasOrigin = hasRepo && git("rev-parse", "--verify", "-q", originBranch).ok();
@@ -53,15 +50,6 @@ public final class GitPlanEnvironment implements CoordPlanLint.Environment {
     public boolean commitExists(String sha) {
         Cmd.Result result = git("cat-file", "-t", sha);
         return result.ok() && "commit".equals(result.stdout().strip());
-    }
-
-    @Override
-    public boolean treeExists(String tree) {
-        try {
-            return Files.isDirectory(treeBase.resolve(tree));
-        } catch (InvalidPathException e) {
-            return false;
-        }
     }
 
     private Cmd.Result git(String... args) {

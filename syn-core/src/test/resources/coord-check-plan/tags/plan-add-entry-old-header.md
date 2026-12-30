@@ -8,6 +8,6 @@
 
 ## Entries
 
-| id | goal | tree | status | sha | verify | next action |
-|---|---|---|---|---|---|---|
-| T-OLD | legacy row | - | ready | - | mvn | dispatch |
+| id | status | sha | title | entry |
+| --- | --- | --- | --- | --- |
+| T-OLD | ready | - | legacy row | entries/T-OLD.md |

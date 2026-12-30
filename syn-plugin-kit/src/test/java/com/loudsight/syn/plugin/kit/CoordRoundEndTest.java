@@ -23,9 +23,9 @@ class CoordRoundEndTest {
             ## Open items
             - [ ] item (src; 2026-11-25)
 
-            | id | goal | tree | status | sha | verify | next action | blocked-by |
-            |---|---|---|---|---|---|---|---|
-            | T-A | goal | - | ready | - | mvn | go | - |
+            | id | status | sha | title | entry | blocked-by |
+            |---|---|---|---|---|---|
+            | T-A | ready | - | goal | entries/T-A.md | - |
             """;
 
     private static final String DECISIONS = "kb/reports/coordinator-decisions.tsv";
@@ -51,7 +51,7 @@ class CoordRoundEndTest {
         Fixtures.write(main.resolve(".syn/config.properties"), "worktree.root=" + temp.resolve("wt") + "\n");
         git(main, "init", "-q", "-b", "master");
         git(temp, "init", "-q", "--bare", origin.toString());
-        Fixtures.write(kb.resolve("plans/coordinator-plan.md"), PLAN);
+        Fixtures.entries(Fixtures.write(kb.resolve("plans/coordinator-plan.md"), PLAN));
         git(kb, "init", "-q", "-b", "master");
         git(kb, "add", ".");
         git(kb, "commit", "-q", "-m", "plan");

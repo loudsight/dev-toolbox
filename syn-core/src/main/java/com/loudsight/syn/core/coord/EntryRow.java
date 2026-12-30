@@ -5,10 +5,10 @@ import java.util.stream.Collectors;
 
 /**
  * A typed, tolerant view of one plan entry (a row of the plan table). Columns are found by header name; a row shorter than the header
- * (a legacy row written before the tag columns were appended) reads the missing cells as empty, and a cell holding
+ * reads the missing cells as empty, and a cell holding
  * only {@code -} is empty too.
  */
-public record EntryRow(int line, String id, String status, String serves, String entryClass, String why, String modules,
+public record EntryRow(int line, String id, String status, String serves, String entryClass, String modules,
         String blockedBy) {
 
     /** Statuses whose rows still need work and so must be tagged; landed and dropped rows never are. */
@@ -19,7 +19,7 @@ public record EntryRow(int line, String id, String status, String serves, String
     public static EntryRow of(CoordPlan.Table table, CoordPlan.Row row) {
         return new EntryRow(row.line(), cell(table, row, "id"),
                 CoordPlanLint.statusWord(cell(table, row, "status")), cell(table, row, "serves"),
-                cell(table, row, "class"), cell(table, row, "why"), cell(table, row, "modules"),
+                cell(table, row, "class"), cell(table, row, "modules"),
                 cell(table, row, "blocked-by"));
     }
 

@@ -177,16 +177,20 @@ class CoordLandRowTest {
     }
 
     @Test
-    void aRowWithoutATreeNeedsTheTreeOption() throws Exception {
-        Result result = land("T-B", "--verify-line", PASS);
+    void aPlanWithNoEntryColumnIsRefusedBeforeLandingAndNamesTheRequiredShape() throws Exception {
+        Fixtures.write(planFile, "| id | status | sha |\n|---|---|---|\n| T-A | ready | - |\n");
+        String before = masterHead();
 
-        assertEquals(2, result.exit());
-        assertTrue(result.stderr().contains("no tree cell"), result.stderr());
+        Result result = land("T-A", "--tree", tree.toString(), "--verify-line", PASS);
+
+        assertEquals(4, result.exit(), result.stderr());
+        assertTrue(result.stderr().contains("naming entries/<ID>.md in each row"), result.stderr());
+        assertEquals(before, masterHead());
     }
 
     @Test
     void anUnknownRowIsAUsageError() throws Exception {
-        Result result = land("T-NOPE", "--verify-line", PASS);
+        Result result = land("T-NOPE", "--tree", tree.toString(), "--verify-line", PASS);
 
         assertEquals(2, result.exit());
         assertTrue(result.stderr().contains("no row T-NOPE"), result.stderr());

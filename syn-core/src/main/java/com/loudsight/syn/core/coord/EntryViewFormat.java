@@ -21,11 +21,9 @@ public final class EntryViewFormat {
     public static String text(EntryView view) {
         EntryView.Cells cells = view.cells();
         List<String> lines = new ArrayList<>(List.of("id: " + cells.id(), "line: " + cells.line(),
-                "goal: " + cells.goal(), "status: " + cells.status(), "tree: " + cells.tree(), "sha: " + cells.sha(),
-                "verify: " + cells.verify(), "next action: " + cells.nextAction(),
+                "goal: " + cells.goal(), "status: " + cells.status(), "sha: " + cells.sha(),
                 "class: " + classText(view.entryClass())));
         serves(view.serves(), lines);
-        lines.add("why: " + (view.why().isEmpty() ? "-" : view.why()));
         lines.add("modules: " + (view.modules().isEmpty() ? "-" : String.join(", ", view.modules())));
         blockedBy(view.blockedBy(), lines);
         findings(view.findings(), lines);
@@ -108,12 +106,10 @@ public final class EntryViewFormat {
         EntryView.Cells cells = view.cells();
         ObjectNode node = MAPPER.createObjectNode();
         node.put("id", cells.id()).put("line", cells.line()).put("goal", cells.goal()).put("status", cells.status())
-                .put("tree", cells.tree()).put("sha", cells.sha()).put("verify", cells.verify())
-                .put("nextAction", cells.nextAction());
+                .put("sha", cells.sha());
         classJson(view.entryClass(), node);
         node.set("serves", servesJson(view.serves()));
-        node.put("servesNone", view.serves().none()).put("servesRegistryEmpty", view.serves().registryEmpty())
-                .put("why", view.why());
+        node.put("servesNone", view.serves().none()).put("servesRegistryEmpty", view.serves().registryEmpty());
         ArrayNode modules = node.putArray("modules");
         view.modules().forEach(modules::add);
         node.set("blockedBy", blockedByJson(view.blockedBy()));
