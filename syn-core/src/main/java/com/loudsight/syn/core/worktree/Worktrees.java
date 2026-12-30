@@ -72,14 +72,18 @@ public final class Worktrees {
         }
     }
 
-    /** The output of {@code git -C dir args}; throws when git fails. */
+    /** The output of {@code git -C dir args}; throws, naming the command and what it printed, when git fails. */
     public static String git(Path dir, String... args) {
         String[] command = new String[args.length + 3];
         command[0] = "git";
         command[1] = "-C";
         command[2] = dir.toString();
         System.arraycopy(args, 0, command, 3, args.length);
-        return Cmd.of(command).capture().orThrow();
+        Cmd.Result result = Cmd.of(command).capture();
+        if (!result.ok()) {
+            throw new IllegalStateException(String.join(" ", command) + " exited " + result.exitCode() + ": " + result.stdout().strip());
+        }
+        return result.stdout().strip();
     }
 
     /** The parent of a path that is known to have one. */

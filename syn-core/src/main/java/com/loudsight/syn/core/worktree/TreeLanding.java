@@ -34,7 +34,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>In the {@link WorktreeLayout#REPOS} layout the libraries are sibling worktrees instead of submodules: each with new
  * commits is rebased and the manifest moved to it in the tree ({@link ReposLanding}), then the library clones are
- * fast-forwarded first and the application last.
+ * fast-forwarded first and the application last. The tree's library checkouts that are behind the pins of its rebased HEAD
+ * are then moved to them, landed or not.
  *
  * <p>Land gate: the caller passes the quoted {@code mvn -o verify} result line, which must pass
  * {@link #claimProblem}, or the reason there is nothing to verify. Either is appended to
@@ -123,8 +124,13 @@ public final class TreeLanding {
         }
         if (landing.settings().layout() == WorktreeLayout.REPOS) {
             ReposLanding.Plan plan = ReposLanding.prepare(main, tree, landing.libraries(), branch, landing.settings().manifest());
-            return plan.problem() == null ? fastForward(context, landing, List.of(), plan.fastForward())
+            int exit = plan.problem() == null ? fastForward(context, landing, List.of(), plan.fastForward())
                     : refuse(context, plan.problem(), List.of());
+            if (exit == ExitCodes.OK) {
+                plan.notes().forEach(context.out()::println);
+            }
+            ReposLanding.checkOutPins(context, tree, landing.libraries(), landing.settings().manifest());
+            return exit;
         }
         List<String> changedSubmodules = new ArrayList<>();
         for (String submodule : Worktrees.submodulePaths(tree)) {
