@@ -19,6 +19,8 @@ import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,11 +41,13 @@ class CoordCloseRowTest {
             - [ ] Push @SHA@ when ready (worker; 2026-11-15)
             - [ ] Unrelated item (x; 2026-11-15)
 
-            | id | goal | tree | status | sha | next action |
-            |---|---|---|---|---|---|
-            | T-A | goal a | @TREE@ | running | - | land |
-            | T-B | goal b | - | ready | - | after T-A |
+            | id | status | class | serves | modules | blocked-by | sha | title | entry |
+            |---|---|---|---|---|---|---|---|---|
+            | T-A | running | tooling | - | - | - | - | goal a | entries/T-A.md |
+            | T-B | ready | tooling | - | - | - | - | after T-A | entries/T-B.md |
             """;
+
+    private static final Pattern ENTRY = Pattern.compile("entries/[\\w-]+\\.md");
 
     @TempDir
     Path temp;
@@ -92,12 +96,21 @@ class CoordCloseRowTest {
         return git(main, "rev-parse", "HEAD");
     }
 
-    private void writePlan(String tree, String sha) throws Exception {
-        writePlan(PLAN.replace("@TREE@", tree).replace("@SHA@", sha.substring(0, 8)));
+    private void writePlan(String sha) throws Exception {
+        writeContent(PLAN.replace("@SHA@", sha.substring(0, 8)));
     }
 
-    private void writePlan(String content) throws Exception {
+    /** Commits the plan and, for each entry file a row points at that does not exist yet, a stub of it. */
+    private void writeContent(String content) throws Exception {
         Fixtures.write(planFile, content);
+        Matcher entry = ENTRY.matcher(content);
+        while (entry.find()) {
+            Path file = kb.resolve("plans/" + entry.group());
+            if (!Files.exists(file)) {
+                Fixtures.write(file, "# entry\n");
+                git(kb, "add", "plans/" + entry.group());
+            }
+        }
         git(kb, "add", "plans/coordinator-plan.md");
         git(kb, "commit", "-q", "-m", "plan");
     }
@@ -129,15 +142,15 @@ class CoordCloseRowTest {
     @Test
     void aDryRunShowsTheDiffAndChangesNothing() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
         byte[] before = Files.readAllBytes(planFile);
 
         Result result = close("T-A", "--sha", sha);
 
         assertEquals(0, result.exit(), result.stdout() + result.stderr());
         assertTrue(result.stdout().contains("row: T-A running -> landed"), result.stdout());
-        assertTrue(result.stdout().contains("-| T-A | goal a | - | running | - | land |"), result.stdout());
-        assertTrue(result.stdout().contains("+| T-A | goal a | - | landed "), result.stdout());
+        assertTrue(result.stdout().contains("-| T-A | running | tooling | - | - | - | - | goal a |"), result.stdout());
+        assertTrue(result.stdout().contains("+| T-A | landed "), result.stdout());
         assertTrue(result.stdout().contains("`" + sha.substring(0, 8) + "`"), result.stdout());
         assertArrayEquals(before, Files.readAllBytes(planFile));
     }
@@ -149,7 +162,7 @@ class CoordCloseRowTest {
         Fixtures.write(main.resolve(".syn/config.properties"), "worktree.root=" + wt + "\nworktree.branch=main\n");
         String sha = commit("work.txt", "w\n", "T-A: work");
         git(main, "push", "-q", "origin", "main");
-        writePlan("-", sha);
+        writePlan(sha);
 
         Result result = close("T-A", "--sha", sha, "--apply");
 
@@ -165,7 +178,7 @@ class CoordCloseRowTest {
         git(main, "checkout", "-q", "-b", "side");
         String sha = commit("side.txt", "s\n", "T-A: side");
         git(main, "checkout", "-q", "main");
-        writePlan("-", sha);
+        writePlan(sha);
 
         Result result = close("T-A", "--sha", sha, "--apply");
 
@@ -176,7 +189,7 @@ class CoordCloseRowTest {
     @Test
     void aMalformedCoordSettingIsAUsageError() throws Exception {
         Fixtures.write(main.resolve(".syn/config.properties"), "worktree.root=" + wt + "\ncoord.expedite.cap=lots\n");
-        writePlan("-", commit("work.txt", "w\n", "T-A: work"));
+        writePlan(commit("work.txt", "w\n", "T-A: work"));
 
         Result result = close("T-A", "--apply");
 
@@ -187,7 +200,7 @@ class CoordCloseRowTest {
     @Test
     void applySetsTheStatusAndShaAndKeepsEveryOtherLine() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
         String before = plan();
 
         Result result = close("T-A", "--sha", sha, "--apply");
@@ -206,7 +219,7 @@ class CoordCloseRowTest {
     @Test
     void anUnknownRowIsRefused() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
 
         Result result = close("T-Z", "--sha", sha);
 
@@ -217,7 +230,7 @@ class CoordCloseRowTest {
     @Test
     void openItemsNeedEvidenceToBeRemoved() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
 
         Result result = close("T-A", "--sha", sha, "--apply");
 
@@ -231,7 +244,7 @@ class CoordCloseRowTest {
     @Test
     void anOpenItemWithEvidenceIsRemovedAndTheEvidencePrinted() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
 
         Result result = close("T-A", "--sha", sha, "--evidence", "follow-up=verifier 12 tests pass", "--evidence", "7=on origin", "--apply");
 
@@ -246,7 +259,7 @@ class CoordCloseRowTest {
     @Test
     void anOpenItemRemovedOnEvidenceIsSavedToTheDoneArchiveAndCommitted() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
         CoordCloseRow command = new CoordCloseRow();
         command.writes.environmentSession = () -> "sess-1";
 
@@ -264,7 +277,7 @@ class CoordCloseRowTest {
     @Test
     void evidenceForNoCandidateItemIsRefused() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
         byte[] before = Files.readAllBytes(planFile);
 
         Result result = close("T-A", "--sha", sha, "--evidence", "Unrelated=done", "--apply");
@@ -277,7 +290,7 @@ class CoordCloseRowTest {
     @Test
     void aRowStillNamedIsKeptMarkedAndSaysWhatNamesIt() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
 
         Result result = close("T-A", "--sha", sha, "--apply");
 
@@ -291,7 +304,7 @@ class CoordCloseRowTest {
     @Test
     void aRowNothingNamesIsDeletedByDefault() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan(PLAN.replace("@TREE@", "-").replace("@SHA@", sha.substring(0, 8)).replace("after T-A", "dispatch"));
+        writeContent(PLAN.replace("@SHA@", sha.substring(0, 8)).replace("after T-A", "dispatch"));
 
         Result result = close("T-A", "--sha", sha, "--evidence", "6=done", "--evidence", "7=pushed", "--apply");
 
@@ -304,8 +317,8 @@ class CoordCloseRowTest {
 
     @Test
     void aDroppedRowNothingNamesIsDeletedByDefaultAndTheCheckThenPasses() throws Exception {
-        writePlan(GUARDED.replace("- [ ] T-A: OWNER: decide the rollout (x; 2026-11-25)\n", "")
-                .replace("| go | T-A |", "| go | - |"));
+        writeContent(GUARDED.replace("- [ ] T-A: OWNER: decide the rollout (x; 2026-11-25)\n", "")
+                .replace("| T-A | - | go |", "| - | - | go |"));
 
         Result result = close("T-A", "--status", "dropped", "--apply");
 
@@ -319,9 +332,9 @@ class CoordCloseRowTest {
     @Test
     void aKeptRowIsDeletedByTheNextRunOnceNothingNamesIt() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
         close("T-A", "--sha", sha, "--apply", "--commit-kb");
-        writePlan(plan().replace("after T-A", "dispatch"));
+        writeContent(plan().replace("after T-A", "dispatch"));
 
         Result result = close("T-A", "--evidence", "6=done", "--evidence", "7=pushed", "--apply", "--commit-kb");
 
@@ -337,16 +350,16 @@ class CoordCloseRowTest {
             ## Open items
             - [ ] T-A: OWNER: decide the rollout (x; 2026-11-25)
 
-            | id | goal | tree | status | sha | next action | blocked-by |
-            |---|---|---|---|---|---|---|
-            | T-A | goal a | - | running | - | land | - |
-            | T-B | goal b | - | ready | - | go | T-A |
+            | id | status | class | serves | modules | blocked-by | sha | title | entry |
+            |---|---|---|---|---|---|---|---|---|
+            | T-A | running | tooling | - | - | - | - | goal a | entries/T-A.md |
+            | T-B | ready | tooling | - | - | T-A | - | go | entries/T-B.md |
             """;
 
     @Test
     void aRowAnotherRowDependsOnIsKeptWithTheReasonUnlessForced() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan(GUARDED.replace("- [ ] T-A: OWNER: decide the rollout (x; 2026-11-25)\n", ""));
+        writeContent(GUARDED.replace("- [ ] T-A: OWNER: decide the rollout (x; 2026-11-25)\n", ""));
 
         Result kept = close("T-A", "--sha", sha, "--apply", "--commit-kb");
 
@@ -366,7 +379,7 @@ class CoordCloseRowTest {
     @Test
     void aRowNamedByAnOwnerOpenItemIsKeptWithTheReason() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan(GUARDED.replace("| T-B | goal b | - | ready | - | go | T-A |", "| T-B | goal b | - | ready | - | go | - |"));
+        writeContent(GUARDED.replace("| T-A | - | go |", "| - | - | go |"));
 
         Result result = close("T-A", "--sha", sha, "--apply");
 
@@ -380,7 +393,7 @@ class CoordCloseRowTest {
     @Test
     void landingARowAnotherRowDependsOnIsStillAllowed() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan(GUARDED);
+        writeContent(GUARDED);
 
         Result result = close("T-A", "--sha", sha, "--apply");
 
@@ -392,7 +405,7 @@ class CoordCloseRowTest {
     void aShaNotOnMasterIsRefused() throws Exception {
         String base = commit("work.txt", "w\n", "T-A: work");
         String stray = git(main, "commit-tree", "HEAD^{tree}", "-p", base, "-m", "stray");
-        writePlan("-", base);
+        writePlan(base);
 
         Result result = close("T-A", "--sha", stray, "--apply");
 
@@ -412,7 +425,7 @@ class CoordCloseRowTest {
         commit("other.txt", "o\n", "other work");
         git(main, "cherry-pick", preRebase);
         String landed = git(main, "rev-parse", "HEAD");
-        writePlan(tree.toString(), landed);
+        writePlan(landed);
 
         Result result = close("T-A", "--tree", tree.toString());
 
@@ -433,7 +446,7 @@ class CoordCloseRowTest {
         git(main, "cherry-pick", preRebase);
         git(main, "revert", "--no-edit", "HEAD");
         git(main, "cherry-pick", preRebase);
-        writePlan(tree.toString(), preRebase);
+        writePlan(preRebase);
 
         Result result = close("T-A", "--tree", tree.toString());
 
@@ -444,7 +457,7 @@ class CoordCloseRowTest {
     @Test
     void aDirtyPlanFileIsRefused() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
         Files.writeString(planFile, plan() + "hand edit\n");
         byte[] before = Files.readAllBytes(planFile);
 
@@ -458,7 +471,7 @@ class CoordCloseRowTest {
     @Test
     void aDirtyMainTreeFileTheRowTouchedIsRefusedAnUnrelatedOneIsOnlyListed() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
         Files.writeString(main.resolve("base.txt"), "changed\n");
 
         Result unrelated = close("T-A", "--sha", sha);
@@ -475,7 +488,7 @@ class CoordCloseRowTest {
     @Test
     void pushedIsReportedAgainstOriginMasterWithoutFetching() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
 
         assertTrue(close("T-A", "--sha", sha).stdout().contains("pushed: no"));
         git(main, "push", "-q", "origin", "master");
@@ -486,7 +499,7 @@ class CoordCloseRowTest {
     void anOpenItemSayingNotPushedForAPushedShaIsLinted() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
         git(main, "push", "-q", "origin", "master");
-        writePlan(PLAN.replace("@TREE@", "-").replace("Push @SHA@ when ready", sha.substring(0, 8) + " not pushed yet"));
+        writeContent(PLAN.replace("Push @SHA@ when ready", sha.substring(0, 8) + " not pushed yet"));
 
         Result result = close("T-A", "--sha", sha);
 
@@ -496,7 +509,7 @@ class CoordCloseRowTest {
     @Test
     void commitKbStagesOnlyThePlanAndNeverPushes() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
         Fixtures.write(kb.resolve("other.md"), "other\n");
         git(kb, "add", "other.md");
         List<List<String>> calls = Collections.synchronizedList(new ArrayList<>());
@@ -532,7 +545,7 @@ class CoordCloseRowTest {
         Fixtures.write(kb.resolve("plans/entries/T-A.md"), "# T-A\n");
         Fixtures.write(kb.resolve("plans/entries/T-B.md"), "# T-B\n");
         git(kb, "add", "plans/entries");
-        writePlan(POINTER_PLAN.replace("@DEP@", dependency));
+        writeContent(POINTER_PLAN.replace("@DEP@", dependency));
     }
 
     @Test
@@ -589,7 +602,7 @@ class CoordCloseRowTest {
     @Test
     void withoutCommitKbNothingIsCommitted() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
         String head = git(kb, "rev-parse", "HEAD");
 
         Result result = close("T-A", "--sha", sha, "--apply");
@@ -617,7 +630,7 @@ class CoordCloseRowTest {
     @Test
     void aLandedCleanOldTreeIsRemovedOnlyWithApply() throws Exception {
         Path tree = landedTree("done", true);
-        writePlan(tree.toString(), git(tree, "rev-parse", "HEAD"));
+        writePlan(git(tree, "rev-parse", "HEAD"));
 
         Result dry = close("T-A", "--tree", tree.toString());
         assertTrue(dry.stdout().contains("trees: would remove"), dry.stdout());
@@ -632,7 +645,7 @@ class CoordCloseRowTest {
     @Test
     void youngDirtyAndUnlandedTreesAreKept() throws Exception {
         Path young = landedTree("young", false);
-        writePlan(young.toString(), git(young, "rev-parse", "HEAD"));
+        writePlan(git(young, "rev-parse", "HEAD"));
         // --commit-kb each time: an applied but uncommitted plan edit makes the next close refuse (dirty plan).
         Result keptYoung = close("T-A", "--tree", young.toString(), "--apply", "--commit-kb");
         assertTrue(keptYoung.stdout().contains("kept(YOUNG"), keptYoung.stdout());
@@ -657,7 +670,7 @@ class CoordCloseRowTest {
     @Test
     void aDroppedRowsTreeIsNeverRemoved() throws Exception {
         Path tree = landedTree("gone", true);
-        writePlan(tree.toString(), git(tree, "rev-parse", "HEAD"));
+        writePlan(git(tree, "rev-parse", "HEAD"));
 
         Result result = close("T-A", "--status", "dropped", "--tree", tree.toString(), "--apply");
 
@@ -670,7 +683,7 @@ class CoordCloseRowTest {
     @Test
     void closingARowLeavesEveryCacheFileAlone() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan(PLAN.replace("@TREE@", "-").replace("@SHA@", sha.substring(0, 8)));
+        writeContent(PLAN.replace("@SHA@", sha.substring(0, 8)));
         FileTime old = FileTime.from(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).minusDays(20).toInstant());
         Path oldLog = Fixtures.write(main.resolve(".syn-cache/deploy-logs/deploy-old.log"), "x");
         Path cookies = Fixtures.write(main.resolve(".syn-cache/test-sessions/s1.cookies"), "x");
@@ -690,7 +703,7 @@ class CoordCloseRowTest {
     @Test
     void aPlanThatDoesNotRoundTripIsRefusedBeforeWriting() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        String content = PLAN.replace("@TREE@", "-").replace("@SHA@", sha.substring(0, 8));
+        String content = PLAN.replace("@SHA@", sha.substring(0, 8));
         byte[] bytes = (content + "bad byte: ").getBytes(StandardCharsets.UTF_8);
         byte[] withInvalid = java.util.Arrays.copyOf(bytes, bytes.length + 2);
         withInvalid[bytes.length] = (byte) 0xFF;
@@ -710,7 +723,7 @@ class CoordCloseRowTest {
     @Test
     void jsonEmitsTheSameFields() throws Exception {
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan("-", sha);
+        writePlan(sha);
         CoordCloseRow command = new CoordCloseRow();
         new CommandLine(command).parseArgs("T-A", "--sha", sha, "--plan", planFile.toString(),
                 "--serves", "none", "--reason", "fixture");
@@ -735,14 +748,14 @@ class CoordCloseRowTest {
             ## Open items
             - [ ] Unrelated item (x; 2026-11-15)
 
-            | id | goal | tree | status | sha | next action | serves | blocked-by |
-            |---|---|---|---|---|---|---|---|
-            | T-A | goal a | - | running | - | land | obj-revenue, step-pay | - |
-            | T-B | goal b | - | ready | - | after T-A | - | T-A |
-            | T-C | goal c | - | ready | - | after T-A and T-D | - | T-A; T-D |
-            | T-D | goal d | - | running | - | land | - | - |
-            | T-E | goal e | - | ready | - | after T-A | - | T-A; T-F |
-            | T-F | goal f | - | landed | `abcdef12` | - | - | - |
+            | id | status | class | serves | modules | blocked-by | sha | title | entry |
+            |---|---|---|---|---|---|---|---|---|
+            | T-A | running | tooling | obj-revenue, step-pay | - | - | - | goal a | entries/T-A.md |
+            | T-B | ready | tooling | - | - | T-A | - | after T-A | entries/T-B.md |
+            | T-C | ready | tooling | - | - | T-A; T-D | - | after T-A and T-D | entries/T-C.md |
+            | T-D | running | tooling | - | - | - | - | goal d | entries/T-D.md |
+            | T-E | ready | tooling | - | - | T-A; T-F | - | after T-A | entries/T-E.md |
+            | T-F | landed | tooling | - | - | - | `abcdef12` | goal f | entries/T-F.md |
             """;
 
     private static final String HEADER = "date\tentry\tsha\tserves\n";
@@ -754,7 +767,7 @@ class CoordCloseRowTest {
         ledger = kb.resolve("plans/landed-ledger.tsv");
         Fixtures.write(main.resolve(".syn/config.properties"), "worktree.root=" + wt + "\ncoord.ledger=" + ledger + "\n");
         String sha = commit("work.txt", "w\n", "T-A: work");
-        writePlan(LEDGER_PLAN);
+        writeContent(LEDGER_PLAN);
         return sha;
     }
 
@@ -791,7 +804,7 @@ class CoordCloseRowTest {
     @Test
     void aLandedRowWithoutServesIsRefusedWithExitFourAndNothingWritten() throws Exception {
         String sha = ledgerSetUp();
-        writePlan(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| - |"));
+        writeContent(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| - |"));
         String planBefore = plan();
 
         Result result = close("T-A", "--sha", sha, "--today", "2026-11-20", "--apply", "--bare");
@@ -805,7 +818,7 @@ class CoordCloseRowTest {
     @Test
     void aDryRunOfAnUntaggedLandedRowIsRefusedToo() throws Exception {
         String sha = ledgerSetUp();
-        writePlan(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| none |"));
+        writeContent(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| none |"));
 
         Result result = close("T-A", "--sha", sha, "--today", "2026-11-20", "--bare");
 
@@ -815,7 +828,7 @@ class CoordCloseRowTest {
     @Test
     void serveNoneWithAReasonLedgersTheExcuse() throws Exception {
         String sha = ledgerSetUp();
-        writePlan(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| - |"));
+        writeContent(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| - |"));
 
         Result result = close("T-A", "--sha", sha, "--today", "2026-11-20", "--apply", "--serves", "none", "--reason",
                 "owner utility");
@@ -828,7 +841,7 @@ class CoordCloseRowTest {
     @Test
     void theServesEscapeIsMalformedWithoutNoneOrWithoutAReason() throws Exception {
         String sha = ledgerSetUp();
-        writePlan(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| - |"));
+        writeContent(LEDGER_PLAN.replace("| obj-revenue, step-pay |", "| - |"));
 
         assertEquals(2, close("T-A", "--sha", sha, "--serves", "none").exit());
         assertEquals(2, close("T-A", "--sha", sha, "--serves", "obj-x", "--reason", "r").exit());

@@ -25,10 +25,10 @@ class CoordLandRowTest {
             ## Open items
             - [ ] Unrelated item (x; 2026-11-15)
 
-            | id | goal | tree | status | sha | next action |
-            |---|---|---|---|---|---|
-            | T-A | goal a | ../wt/land-a/widget | running | - | land |
-            | T-B | goal b | - | ready | - | after T-A |
+            | id | status | class | serves | modules | blocked-by | sha | title | entry |
+            |---|---|---|---|---|---|---|---|---|
+            | T-A | running | tooling | - | - | - | - | goal a | entries/T-A.md |
+            | T-B | ready | tooling | - | - | - | - | after T-A | entries/T-B.md |
             """;
 
     @TempDir
@@ -70,7 +70,9 @@ class CoordLandRowTest {
         git(kb, "init", "-q", "-b", "master");
         planFile = kb.resolve("plans/coordinator-plan.md");
         Fixtures.write(planFile, PLAN);
-        git(kb, "add", "plans/coordinator-plan.md");
+        Fixtures.write(kb.resolve("plans/entries/T-A.md"), "# T-A\n");
+        Fixtures.write(kb.resolve("plans/entries/T-B.md"), "# T-B\n");
+        git(kb, "add", "plans/coordinator-plan.md", "plans/entries");
         git(kb, "commit", "-q", "-m", "plan");
     }
 
@@ -92,7 +94,7 @@ class CoordLandRowTest {
     void landsTheRowsTreeClosesTheRowAndCommitsTheKbWithoutPushing() throws Exception {
         String before = git(kb, "rev-parse", "HEAD");
 
-        Result result = land("T-A", "--verify-line", PASS);
+        Result result = land("T-A", "--tree", tree.toString(), "--verify-line", PASS);
 
         assertEquals(0, result.exit(), result.stderr() + result.stdout());
         assertEquals(git(tree, "rev-parse", "HEAD"), masterHead());
@@ -105,7 +107,7 @@ class CoordLandRowTest {
 
     @Test
     void aNonCodeRowLandsWithNoVerifyClaim() throws Exception {
-        Result result = land("T-A", "--no-verify-claim", "kb-only row");
+        Result result = land("T-A", "--tree", tree.toString(), "--no-verify-claim", "kb-only row");
 
         assertEquals(0, result.exit(), result.stderr() + result.stdout());
         assertEquals(git(tree, "rev-parse", "HEAD"), masterHead());
@@ -116,7 +118,7 @@ class CoordLandRowTest {
         String master = masterHead();
         String kbHead = git(kb, "rev-parse", "HEAD");
 
-        Result result = land("T-A");
+        Result result = land("T-A", "--tree", tree.toString());
 
         assertEquals(1, result.exit());
         assertTrue(result.stderr().contains("--verify-line"), result.stderr());
@@ -130,7 +132,7 @@ class CoordLandRowTest {
         String master = masterHead();
         String kbHead = git(kb, "rev-parse", "HEAD");
 
-        Result result = land("T-A", "--verify-line", PASS, "--bare");
+        Result result = land("T-A", "--tree", tree.toString(), "--verify-line", PASS, "--bare");
 
         assertEquals(4, result.exit(), result.stderr());
         assertTrue(result.stderr().contains("--serves none --reason"), result.stderr());
@@ -143,7 +145,7 @@ class CoordLandRowTest {
     void bothClaimsAreRefusedLikewise() throws Exception {
         String master = masterHead();
 
-        Result result = land("T-A", "--verify-line", PASS, "--no-verify-claim", "why");
+        Result result = land("T-A", "--tree", tree.toString(), "--verify-line", PASS, "--no-verify-claim", "why");
 
         assertEquals(1, result.exit());
         assertTrue(result.stderr().contains("not both"), result.stderr());
@@ -154,7 +156,7 @@ class CoordLandRowTest {
     void aVerifyLineWithFailuresIsRefusedByTheLandingAndTheRowStaysOpen() throws Exception {
         String master = masterHead();
 
-        Result result = land("T-A", "--verify-line", "[ERROR] BUILD FAILURE Tests run: 3, Failures: 1, Errors: 0");
+        Result result = land("T-A", "--tree", tree.toString(), "--verify-line", "[ERROR] BUILD FAILURE Tests run: 3, Failures: 1, Errors: 0");
 
         assertEquals(1, result.exit());
         assertEquals(master, masterHead());
@@ -166,7 +168,7 @@ class CoordLandRowTest {
         Fixtures.write(tree.resolve("dirty.txt"), "d");
         String master = masterHead();
 
-        Result result = land("T-A", "--verify-line", PASS);
+        Result result = land("T-A", "--tree", tree.toString(), "--verify-line", PASS);
 
         assertEquals(1, result.exit());
         assertTrue(result.stderr().contains("uncommitted"), result.stderr());
@@ -195,7 +197,7 @@ class CoordLandRowTest {
         String master = masterHead();
         String kbHead = git(kb, "rev-parse", "HEAD");
 
-        Result result = Fixtures.run(new CoordLandRow(), main, List.of(), true, "T-A", "--verify-line", PASS,
+        Result result = Fixtures.run(new CoordLandRow(), main, List.of(), true, "T-A", "--tree", tree.toString(), "--verify-line", PASS,
                 "--plan", planFile.toString(), "--serves", "none", "--reason", "fixture");
 
         assertEquals(0, result.exit(), result.stderr());
