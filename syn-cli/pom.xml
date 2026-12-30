@@ -56,6 +56,23 @@
         </dependency>
     </dependencies>
 
+    <build>
+        <plugins>
+            <plugin>
+                <!-- A syn that has just rebuilt itself exports these; a Maven run it starts (a release too)
+                     must not hand them to the self-update tests. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <excludedEnvironmentVariables>
+                        <excludedEnvironmentVariable>SYN_REEXEC</excludedEnvironmentVariable>
+                        <excludedEnvironmentVariable>SYN_BOOTSTRAPPED</excludedEnvironmentVariable>
+                    </excludedEnvironmentVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
     <profiles>
         <profile>
             <!-- With -Dsyn.lib.dir=DIR: lay out the head the way scripts/syn runs it, the module jar and its

@@ -12,6 +12,9 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
   `coord-check-plan` no longer reports `running-tree-missing` (nor `why-missing`, which `coord-add-entry` still applies).
   Action: before upgrading, add the `entry` column and move those fields of each row into its entry file; pass
   `--tree` to `coord-land-row`.
+- **`worktree-land` says why when a library's manifest row was renamed or removed** and its checkout holds commits not on
+  the main clone's branch (it exited 1 without a reason). With those commits already on that branch, it now lands.
+  No action needed.
 - **`coord-import-ledger --from-export DIR`** imports what `coord-export-ledger` wrote (titles, details, evidence,
   decisions, handovers; not holders, events, or who and when). No action needed.
 - **`session-clean-scratch` sizes are what the files occupy on disk** (`du -sk`), and **`session-list-open` also lists

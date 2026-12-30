@@ -47,6 +47,15 @@ final class ReposLanding {
             if (untouched(library, pin, branch)) {
                 continue;
             }
+            // The tree renamed or removed the row: there is no pin to move.
+            if (pin != null && !treePins.containsKey(library.name())) {
+                if (onBranch(library, library.head(), branch)) {
+                    continue;
+                }
+                return new Plan(library.name() + ": the tree's " + manifest + " has no row for it (renamed or removed), so its commits "
+                        + "cannot be pinned; put " + library.head() + " on " + branch + " of " + library.main()
+                        + " and land again, or restore the row", List.of());
+            }
             Rebased rebased = pin == null ? new Rebased(library.name() + " has no row in " + manifest, "") : rebase(library, pin, branch);
             if (rebased.problem() != null) {
                 return new Plan(rebased.problem(), List.of());
