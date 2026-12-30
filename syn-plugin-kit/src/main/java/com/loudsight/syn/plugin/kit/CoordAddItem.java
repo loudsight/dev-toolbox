@@ -1,6 +1,7 @@
 package com.loudsight.syn.plugin.kit;
 
 import com.loudsight.syn.core.SynConfig;
+import com.loudsight.syn.core.coord.BacklogCap;
 import com.loudsight.syn.core.coord.BacklogEdit;
 import com.loudsight.syn.core.coord.BacklogMove;
 import com.loudsight.syn.core.coord.CoordRowClose;
@@ -25,7 +26,8 @@ import picocli.CommandLine.Parameters;
 /**
  * Records one new follow-up as an Open item: in the backlog file beside the coordinator plan by default, in the plan
  * with {@code --live} (handed-over work and pending owner questions). Refused while either file has uncommitted
- * changes in kb. With {@code --commit-kb} it commits the file it wrote. Dry run unless {@code --apply}; never pushes.
+ * changes in kb. With {@code --commit-kb} it commits what it wrote. Dry run unless {@code --apply}; never pushes.
+ * Refused over the backlog cap ({@link BacklogCap}).
  *
  * <p>Runs on syn-core: Context#repoRoot for paths, Context#out for output; git through {@link GitRunner}.
  */
@@ -114,11 +116,16 @@ public final class CoordAddItem implements SynCommand {
         String item = edit.item(text, source, day, due, after, live, LedgerFile.landedIds(root, settings));
         PlanFile file = live ? edit.plan() : edit.backlog();
         BacklogMove.Added added = BacklogMove.add(file.content(), item);
+        BacklogCap.Latch latch = BacklogCap.guard(settings.backlogCap(), edit.plan(), edit.backlog(), day);
+        List<PlanFile> written = new ArrayList<>(List.of(file));
         if (mutate) {
             file.writeIfUnchanged(added.content());
+            if (latch != null) {
+                written.add(latch.write());
+            }
         }
         String kbLine = edit.commit(commitKb, mutate,
-                "coordinator-plan: add " + (live ? "Open" : "backlog") + " item", file);
+                "coordinator-plan: add " + (live ? "Open" : "backlog") + " item", written.toArray(PlanFile[]::new));
         return new Report(file.path().toString(), added.line(), item, added.before(), added.after(), mutate, kbLine);
     }
 

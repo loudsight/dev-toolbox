@@ -29,6 +29,7 @@ public final class CoordSettings {
     public static final String LEDGER = "coord.ledger";
     public static final String PLAN_MAX_BYTES = "coord.plan.max-bytes";
     public static final String PLAN = "coord.plan";
+    public static final String BACKLOG_CAP = "coord.backlog.cap";
     public static final String DECISIONS = "coord.decisions";
     /** The branch work lands on: the worktree commands' own key, so one setting names it for both. */
     public static final String BRANCH = "worktree.branch";
@@ -42,7 +43,7 @@ public final class CoordSettings {
     /** The whole-number keys (each a count or days, 0 or more). */
     private static final List<String> COUNTS = List.of(
             OWNER_UTILITY_CAP, TOOLING_CAP, EXPEDITE_CAP, FIXED_DATE_BUFFER_DAYS, DISPATCH_MAX, FLOOR_WINDOW_DAYS,
-            PLAN_MAX_BYTES);
+            PLAN_MAX_BYTES, BACKLOG_CAP);
 
     /** A setting whose value does not parse; the command exits 2 with this message. */
     public static final class Malformed extends IllegalArgumentException {
@@ -148,6 +149,11 @@ public final class CoordSettings {
      */
     public int planMaxBytes() {
         return count(PLAN_MAX_BYTES).orElse(40_000);
+    }
+
+    /** The most entries an add may leave once the backlog has been below this ({@link BacklogCap}); unset: no cap. */
+    public OptionalInt backlogCap() {
+        return count(BACKLOG_CAP);
     }
 
     public OptionalInt ownerUtilityCap() {

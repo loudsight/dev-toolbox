@@ -2,6 +2,7 @@ package com.loudsight.syn.plugin.kit;
 
 import com.loudsight.syn.core.SynConfig;
 import com.loudsight.syn.core.coord.Backlog;
+import com.loudsight.syn.core.coord.BacklogCap;
 import com.loudsight.syn.core.coord.CoordPlan;
 import com.loudsight.syn.core.coord.CoordRowClose;
 import com.loudsight.syn.core.coord.CoordSettings;
@@ -42,6 +43,7 @@ import picocli.CommandLine.Parameters;
  * the tag columns, the file to write dirty in kb or changed since it was read) exit 4 naming the fix; malformed
  * arguments exit 2. Dry run unless {@code --apply}; {@code --commit-kb} commits the written paths alone in kb and never
  * pushes. {@code --json} is syn's global flag.
+ * A row or a parked item over the backlog cap ({@link BacklogCap}) is refused and nothing is written.
  */
 @Command(name = "coord-add-entry", mixinStandardHelpOptions = true,
         description = "add one tagged ready entry to the coordinator plan (dry run by default) — use when queueing new "
@@ -148,6 +150,7 @@ public final class CoordAddEntry implements SynCommand {
         EntryAdd.Outcome outcome = EntryAdd.add(CoordPlan.parse(planFile.content()),
                 CoordPlan.parse(backlog.content()), request, checks(root, settings));
         boolean parked = outcome.kind() == EntryAdd.Kind.PARKED;
+        BacklogCap.Latch latch = BacklogCap.guard(settings.backlogCap(), planFile, backlog, day());
         PlanFile target = parked ? backlog : planFile;
         if (parked) {
             refuseDirty(context, kb, backlog.path(), mutate);
@@ -157,8 +160,18 @@ public final class CoordAddEntry implements SynCommand {
         if (mutate) {
             beforeWrite.run();
             write(target, outcome, entryFile);
+            if (latch != null) {
+                latch.write();
+            }
         }
-        Report report = report(outcome, mutate, commitKb(kb, outcome, target, entryFile, mutate), entryFile, target);
+        List<Path> written = new ArrayList<>(List.of(target.path()));
+        if (entryFile != null) {
+            written.add(entryFile);
+        }
+        if (latch != null) {
+            written.add(latch.path());
+        }
+        Report report = report(outcome, mutate, commitKb(kb, outcome, written, mutate), entryFile, target);
         context.out().emit(report, human(report));
         if (outcome.kind() == EntryAdd.Kind.PARKED) {
             context.out().errorln(NAME + ": REFUSED, " + id + " names no class (--class); "
@@ -195,9 +208,12 @@ public final class CoordAddEntry implements SynCommand {
         context.out().errorln("warning: " + file + " has uncommitted changes in kb; --apply would refuse");
     }
 
+    private LocalDate day() {
+        return today == null ? LocalDate.now(Clock.systemUTC()) : today;
+    }
+
     private EntryAdd.Checks checks(Path root, CoordSettings settings) {
-        LocalDate day = today == null ? LocalDate.now(Clock.systemUTC()) : today;
-        return new EntryAdd.Checks(TagEnvironment.readRegistry(root, settings), day, module -> exists(root, module));
+        return new EntryAdd.Checks(TagEnvironment.readRegistry(root, settings), day(), module -> exists(root, module));
     }
 
     private static boolean exists(Path root, String module) {
@@ -252,19 +268,13 @@ public final class CoordAddEntry implements SynCommand {
         }
     }
 
-    private String commitKb(PlanFile.@Nullable Kb kb, EntryAdd.Outcome outcome, PlanFile target,
-            @Nullable Path entryFile, boolean mutate) {
+    private String commitKb(PlanFile.@Nullable Kb kb, EntryAdd.Outcome outcome, List<Path> written, boolean mutate) {
         if (!commitKb || kb == null) {
             return "not requested";
         }
         String verb = outcome.kind() == EntryAdd.Kind.PARKED ? "park " : "add ";
         String message = "coordinator-plan: " + verb + id;
-        List<String> paths = new ArrayList<>(
-                List.of(Objects.requireNonNull(PlanFile.inKb(kb, target.path()), "beside the plan")));
-        String entryPath = entryFile == null ? null : PlanFile.inKb(kb, entryFile);
-        if (entryPath != null) {
-            paths.add(entryPath);
-        }
+        List<String> paths = written.stream().map(file -> PlanFile.inKb(kb, file)).filter(Objects::nonNull).toList();
         if (!mutate) {
             return "would commit " + String.join(" ", paths) + " '" + message + "' (with --apply)";
         }

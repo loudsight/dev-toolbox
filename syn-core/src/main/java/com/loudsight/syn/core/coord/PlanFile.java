@@ -59,6 +59,11 @@ public final class PlanFile {
         return new PlanFile(file, bytes, content, exists);
     }
 
+    /** Whether the file was there when read. */
+    boolean exists() {
+        return exists;
+    }
+
     public Path path() {
         return file;
     }
