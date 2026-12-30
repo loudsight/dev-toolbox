@@ -42,12 +42,13 @@ Claude Code transcript and session checks are specific to Claude Code.
 | `worktree.sweep.transcripts` | `~/.claude/projects` | where agent transcripts are read for activity |
 | `worktree.archive` | `~/.syn/worktree-archive` | where unlanded work is archived before removal |
 
-Claude Code hooks, in `.claude/settings.json` (the name comes from the hook's JSON on stdin):
+Claude Code hooks, in `.claude/settings.json` (the name comes from the hook's JSON on stdin). `syn` is not on `PATH`, so name
+the launcher; this is where the ai-dev-kit keeps it (`tools/syn/syn`):
 
 ```json
 {"hooks": {
-  "WorktreeCreate": [{"hooks": [{"type": "command", "command": "syn worktree-create --from-hook --print-path", "timeout": 300}]}],
-  "WorktreeRemove": [{"hooks": [{"type": "command", "command": "syn worktree-remove --from-hook", "timeout": 120}]}]
+  "WorktreeCreate": [{"hooks": [{"type": "command", "command": "\"$CLAUDE_PROJECT_DIR/tools/syn/syn\" worktree-create --from-hook --print-path", "timeout": 300}]}],
+  "WorktreeRemove": [{"hooks": [{"type": "command", "command": "\"$CLAUDE_PROJECT_DIR/tools/syn/syn\" worktree-remove --from-hook", "timeout": 120}]}]
 }}
 ```
 
@@ -63,8 +64,12 @@ repository (`test -L kb`). Git in your project then sees only the link, so the s
 1. **Fetch the release.** `git remote add kit https://github.com/loudsight/ai-dev-kit.git` (once) and `git fetch kit`. This
    comes first: until then git does not know the kit's commits, and answers `bad revision`.
 2. **Save your local modifications.** Commit them (`git status` in the project, and `git -C kb status`), then find the kit commit you
-   started from (`git log --oneline kit/master -- tools/syn/pom.xml` shows the commit that pinned each syn version) and run
-   `git diff <start> -- AGENTS.md CLAUDE.md .claude .syn .gitignore .gitattributes .github docs scripts tools/syn` and
+   started from. A copy made with **Use this template** begins with the files of one kit commit, so the one with the same tree as
+   your first commit is it: `git log --format='%h %T %s' kit/master | grep "$(git rev-parse "$(git rev-list --max-parents=0 HEAD)^{tree}")"`.
+   No output means the first commit is not an exact copy (files copied by hand, or edited before it): take the kit as it was when
+   you added it, `git log -1 --first-parent --until=<date> --format=%h kit/master`, and check that `git diff <start> <your commit
+   that added it>` shows only your own edits. The syn version you pin does not identify it: the kit changes between version bumps.
+   Then run `git diff <start> -- AGENTS.md CLAUDE.md .claude .syn .gitignore .gitattributes .github docs scripts tools/syn` and
    `git log --oneline <start>..HEAD` over the same paths. Keep them: `git branch kit-local-backup` and
    `git diff <start> -- <the same paths> > ../kit-local.patch`. Your edits to `kb/skills`, `kb/README.md`, `kb/plans/README.md` and
    `kb/plans/*.template.md` are in the `kb` repository, which that diff does not show: find them with
@@ -112,13 +117,17 @@ repository (`test -L kb`). Git in your project then sees only the link, so the s
    `git -C kb`.
 7. **Confirm the hooks.** This comes after the merge: `worktree-land` refuses with `the main tree is not on <branch>`
    unless your checkout is on `worktree.branch`. With the `WorktreeCreate` and `WorktreeRemove` hooks above in place, start
-   a subagent with `isolation: "worktree"`, have it commit something small, check `git worktree list`, and land it with
-   `syn worktree-land`. That Claude Code fires `WorktreeRemove` itself (and in `claude -p`) is unproven: after a round
-   check `git worktree list`, and if trees linger run `syn worktree-sweep`.
+   a subagent with `isolation: "worktree"`, have it commit something small, and find its tree in `git worktree list`. From your
+   checkout, land it with `tools/syn/syn worktree-land <tree> --verify-line "<its mvn -o verify result line>"`, or, for a change
+   with no code to verify, `tools/syn/syn worktree-land <tree> --no-verify-claim "<reason>"`. That Claude Code fires
+   `WorktreeRemove` itself (and in `claude -p`) is unproven: after a round check `git worktree list`, and if trees linger run
+   `tools/syn/syn worktree-sweep`.
 8. **Roll back.** Before the merge, commit on `kit-upgrade` as in step 6 and switch back to your branches. After it, and
    only if nothing was pushed, `git reset --keep kit-local-backup` and `git -C kb reset --keep kit-local-backup` (this
    drops every later commit too; if you pushed, `git revert` the upgrade commits instead). Then
-   `rm -rf tools/syn/.syn-cache` and re-run `tools/syn/syn catalog` on the old pin. Your edits are also in the patch;
+   `rm -rf tools/syn/.syn-cache` and re-run `tools/syn/syn catalog` on the old pin. Rolling back also takes out the
+   `.gitignore` lines the upgrade added: if `git status` then shows `.syn/usage.tsv` (syn's usage counter, which each command
+   rewrites), add the line `.syn/usage*` to `.git/info/exclude`. Your edits are also in the patch;
    delete `kit-upgrade` with `git branch -D` when you no longer want it.
 
 Java 25. Build: `mvn verify`.
