@@ -3,8 +3,27 @@
 Per-release changes that need action in a repository using syn or the ai-dev-kit. How to upgrade: the README section
 "Upgrading a repository to a newer ai-dev-kit / syn release".
 
-## Unreleased
+## 0.0.9
 
+- **syn builds on `com.loudsight:parent` 0.3.0-SNAPSHOT** (was 0.2.1-SNAPSHOT). Action: make sure Maven can resolve that
+  version before bumping syn.
+- **Additions to the coordinator plan are limited to handed-over work and owner questions.** `coord-add-item --live`
+  takes only text marked `[handed-over]` or `[owner]`. `coord-add-entry` writes a row only if its goal is marked
+  `[handed-over]`, it is blocked by `owner:`, or a row already in the plan is blocked by it. Action: mark such additions;
+  put other work in the backlog.
+- **Priority objective.** When the plan has a paragraph starting `**PRIORITY OBJECTIVE`, `coord-next` prints it first and
+  says it outranks the ranking, and `coord-check-plan` reports `priority-not-handed-over` for a handover beside the plan
+  that omits it. Action for such a plan: give the handover a `**Priority objective:**` line.
+- **`session-clean-scratch`** (new; dry run unless `--apply`): deletes the temp folders of sessions that are closed,
+  reviewed or no longer have a transcript, never those of running ones. **`coord-review-previous` now runs it with
+  `--apply`** after a real review or verdict (not with `--dry-run` or `--transcripts`).
+- **Optional `publish.gate`** names a syn command that the public-repo hooks run first, refusing when it fails or does
+  not exist. A repository that relies on a further check sets it and runs `syn publish-install-hooks` again.
+- **`DeployHost.docker` no longer refuses `compose`.** A repository that relied on that refusal enforces it itself.
+- **Session digest verify counts:** `syn build-run-locked` counts as Maven, a verify moved or sent to the background no
+  longer passes on its immediate result, a bare `BUILD SUCCESS` is no longer a verify claim, and recorded rows keep
+  whether a final report was found. No action needed.
+- **A failed syn rebuild shows Maven's warnings and errors.** No action needed.
 - **Backlog cap, optional: `coord.backlog.cap`.** The count is the checkbox Open items and table rows of the coordinator
   plan and backlog together. Once it has been below the cap, `coord-add-item` and `coord-add-entry` refuse an add that
   would leave more than the cap, and record that state in `backlog-cap.tsv` beside the plan (commit it; `--commit-kb`
