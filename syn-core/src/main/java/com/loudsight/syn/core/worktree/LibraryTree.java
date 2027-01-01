@@ -59,12 +59,26 @@ record LibraryTree(String name, Path main, Path tree) {
                 && Cmd.of("git", "-C", tree.toString(), "merge-base", "--is-ancestor", ancestor, descendant).discardErr().capture().ok();
     }
 
-    /** Whether nothing committed here would be lost: the commit is on the main clone's {@code branch} or in the pinned one. */
+    /**
+     * Whether nothing committed here would be lost: the commit is on the main clone's {@code branch} or in the pinned one.
+     * A library that {@code pins} no longer names may have been renamed, so the {@code branch} of each pinned library's
+     * clone counts for it too.
+     */
     boolean landed(String branch, Map<String, String> pins) {
         String head = head();
-        boolean onBranch = !head.isEmpty()
-                && Cmd.of("git", "-C", main.toString(), "merge-base", "--is-ancestor", head, branch).discardErr().capture().ok();
-        return onBranch || contains(pins.get(name));
+        if (head.isEmpty()) {
+            return false;
+        }
+        String pin = pins.get(name);
+        if (onBranch(main, head, branch) || contains(pin)) {
+            return true;
+        }
+        return pin == null && pins.keySet().stream().anyMatch(other -> onBranch(main.resolveSibling(other), head, branch));
+    }
+
+    private static boolean onBranch(Path clone, String commit, String branch) {
+        return Files.isDirectory(clone)
+                && Cmd.of("git", "-C", clone.toString(), "merge-base", "--is-ancestor", commit, branch).discardErr().capture().ok();
     }
 
     /** {@code git status --porcelain} lines, their paths relative to the application checkout beside this one. */
