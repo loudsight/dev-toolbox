@@ -29,6 +29,15 @@ class CommandDescriptorTest {
     }
 
     @Test
+    void aQuotedTermOfSeveralWordsMatchesEachWordWhereverItIs() {
+        CommandDescriptor command = descriptor(List.of("ssh", "Docker"));
+
+        assertTrue(command.matchesAll(List.of("docker window")));
+        assertTrue(command.matchesAll(List.of("  fetch   ssh ")));
+        assertFalse(command.matchesAll(List.of("docker kubernetes")));
+    }
+
+    @Test
     void keepsItsOwnCopyOfTheKeywords() {
         List<String> keywords = new ArrayList<>(List.of("ssh"));
         CommandDescriptor command = descriptor(keywords);

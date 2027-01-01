@@ -1,0 +1,2 @@
+# Audited 2026-12-31: the build and its tests read nothing outside this module but the parent POMs and the environment.
+# reuse: inputs-complete
