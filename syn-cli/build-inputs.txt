@@ -1,0 +1,3 @@
+# Audited 2026-12-31: LauncherTest runs the launcher script; all else is temporary directories and the machine's host tools.
+# reuse: inputs-complete
+../launcher/syn.tmpl
