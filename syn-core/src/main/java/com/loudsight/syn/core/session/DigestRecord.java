@@ -48,6 +48,9 @@ public final class DigestRecord {
         List<ObjectNode> lines = new ArrayList<>(read(file));
         for (ObjectNode digest : digests) {
             ObjectNode row = row(digest);
+            // A worker resumed from an earlier session was recorded there from part of its transcript.
+            digest.path(SessionDigest.EARLIER_SESSIONS).forEach(session -> lines.removeIf(
+                    line -> key(line).equals(session.asString("") + "/" + row.path("agent").asString(""))));
             int at = indexOf(lines, row);
             if (at < 0) {
                 lines.add(row);

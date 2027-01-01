@@ -135,6 +135,84 @@ class SessionDigestTest {
     }
 
     @Test
+    void aStatementThatNothingWasVerifiedIsNoClaim() {
+        assertFalse(SessionDigest.claimsVerifyPass("test: BUILD SUCCESS. No `verify`, since no code changed."));
+        assertFalse(SessionDigest.claimsVerifyPass("mvn -o verify: not run, no module changed; dependency:tree succeeded"));
+        assertFalse(SessionDigest.claimsVerifyPass("`mvn -o verify -f pom.xml`: NOT passing"));
+        assertFalse(SessionDigest.claimsVerifyPass("the final `mvn -o verify` cannot pass"));
+        assertFalse(SessionDigest.claimsVerifyPass("mvn -o verify -pl backend: BUILD FAILURE, bot gate classes passed"));
+        assertTrue(SessionDigest.claimsVerifyPass("verify: no failures, BUILD SUCCESS"), "'no' about something else");
+        assertTrue(SessionDigest.claimsVerifyPass("verify of a: not run\nverify of b: passed"), "judged match by match");
+    }
+
+    /** A transcript segment of agent {@code ar} in {@code session}, as a resumed session writes it. */
+    private static void segment(Path root, String session, String... lines) throws IOException {
+        Path dir = Files.createDirectories(root.resolve(session).resolve("subagents"));
+        Files.write(dir.resolve("agent-ar.jsonl"), List.of(lines), StandardCharsets.UTF_8);
+    }
+
+    private static String after(String parentUuid, String line) {
+        return "{\"parentUuid\":\"" + parentUuid + "\"," + line.substring(1);
+    }
+
+    private static String at(String uuid, int minute, String line) {
+        return "{\"uuid\":\"" + uuid + "\",\"timestamp\":\"2026-01-01T10:0" + minute + ":00Z\"," + line.substring(1);
+    }
+
+    @Test
+    void aResumedWorkersSegmentsAreJudgedAsOneTranscript(@TempDir Path root) throws Exception {
+        String call = at("u1", 1, bash("t1", "mvn -o verify"));
+        // The later session sorts first by name: segments are ordered by their time.
+        segment(root, "sess-b", call, at("u2", 2, result("t1", false)));
+        segment(root, "sess-a", call, at("u3", 3, report("verify: passed")));
+
+        List<ObjectNode> digests = SessionDigest.digestAll(SessionDigest.sessions(root, ""), "sess-a", LocalDate.MIN, null);
+
+        assertEquals(1, digests.size());
+        JsonNode digest = digests.get(0);
+        assertEquals("sess-a", digest.path("session").asString(""));
+        assertEquals("sess-b", digest.path("earlierSessions").path(0).asString(""));
+        assertEquals(1, digest.path("verifyPassed").asInt(), "the repeated call record counts once");
+        assertFalse(digest.path("claimWithoutVerify").asBoolean());
+        assertTrue(SessionDigest.digestAll(SessionDigest.sessions(root, ""), "none", LocalDate.MIN, null).isEmpty());
+    }
+
+    @Test
+    void aResumedWorkerThatNeverVerifiedIsStillFlagged(@TempDir Path root) throws Exception {
+        segment(root, "sess-a", at("u1", 1, bash("t1", "mvn -o compile")), at("u2", 2, result("t1", false)));
+        segment(root, "sess-b", after("u2", at("u3", 3, report("verify: passed"))));
+
+        List<ObjectNode> digests = SessionDigest.digestAll(SessionDigest.sessions(root, ""), LocalDate.MIN, null);
+
+        assertEquals(1, digests.size());
+        assertTrue(digests.get(0).path("claimWithoutVerify").asBoolean());
+    }
+
+    @Test
+    void anUnrelatedTranscriptOfTheSameAgentNameLendsNoVerification(@TempDir Path root) throws Exception {
+        segment(root, "sess-a", at("u1", 1, bash("t1", "mvn -o verify")), at("u2", 2, result("t1", false)));
+        segment(root, "sess-b", after("u9", at("u3", 3, bash("t2", "mvn -o compile"))), at("u4", 4, report("verify: passed")));
+
+        List<ObjectNode> digests = SessionDigest.digestAll(SessionDigest.sessions(root, ""), LocalDate.MIN, null);
+
+        assertEquals(2, digests.size());
+        assertTrue(digests.stream().anyMatch(digest -> digest.path("claimWithoutVerify").asBoolean()));
+    }
+
+    @Test
+    void recordingAResumedWorkerDropsTheRowOfItsEarlierSegment(@TempDir Path root) throws Exception {
+        Path file = root.resolve("record.jsonl");
+        Files.writeString(file, "{\"session\":\"sess-a\",\"agent\":\"ar\"}\n{\"session\":\"sess-a\",\"agent\":\"other\"}\n");
+        segment(root, "sess-a", at("u1", 1, bash("t1", "mvn -o verify")));
+        segment(root, "sess-b", after("u1", at("u2", 2, report("done"))));
+
+        int lines = DigestRecord.record(file, SessionDigest.digestAll(SessionDigest.sessions(root, ""), LocalDate.MIN, null));
+
+        assertEquals(2, lines);
+        assertFalse(Files.readString(file).contains("\"session\":\"sess-a\",\"agent\":\"ar\""));
+    }
+
+    @Test
     void writesOneJsonPerWorkerOfTheSessionAndPrintsNoMessageText(@TempDir Path out) throws Exception {
         String stdout = table(projects(), "sess-1", out.resolve("digest"), 25);
 

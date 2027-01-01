@@ -70,6 +70,10 @@ public final class SessionDigest {
             "(?<![-\\w])verify\\b[^\\n]*?\\b(pass|passed|passes|passing|green|succeeded|success)\\b"
                     + "|BUILD SUCCESS[^\\n]*?(?<![-\\w])verify\\b",
             Pattern.CASE_INSENSITIVE);
+    /** What turns the words {@link #CLAIM} matched into a statement that nothing was verified, or that it failed. */
+    private static final Pattern NO_CLAIM = Pattern.compile("\\b(not|cannot|BUILD FAILURE)\\b|\\bno\\W+verify\\b",
+            Pattern.CASE_INSENSITIVE);
+    static final String EARLIER_SESSIONS = "earlierSessions";
     private static final Pattern FACTS_LINE = Pattern.compile("(?im)^\\W*facts:[ \\t]*(.*)$");
     private static final Pattern FACTS_WRONG = Pattern.compile("(?i)\\bwrong\\b");
     private static final Pattern HOOKS_LINE =Pattern.compile("(?im)^\\W*hooks:");
@@ -107,14 +111,26 @@ public final class SessionDigest {
 
     /** Digests every worker of {@code sessions}, writing each under {@code target} unless it is null (dry run). */
     public static List<ObjectNode> digestAll(List<Path> sessions, LocalDate from, @Nullable Path target) {
+        return digestAll(sessions, "", from, target);
+    }
+
+    /**
+     * Digests each worker of {@code sessions} once. A resumed session carries a worker's transcript on in its own session
+     * directory, so one worker's segments are read as one, oldest first, under the newest segment's session; the others are
+     * named in {@code earlierSessions}. Kept are the workers with a segment changed on or after {@code from} and a segment
+     * in a session whose name starts with {@code prefix}. Each is written under {@code target} unless it is null (dry run).
+     */
+    public static List<ObjectNode> digestAll(List<Path> sessions, String prefix, LocalDate from, @Nullable Path target) {
         List<ObjectNode> digests = new ArrayList<>();
-        for (Path sessionDir : sessions) {
-            for (Path file : TranscriptFiles.workers(sessionDir, from)) {
-                ObjectNode digest = digest(String.valueOf(sessionDir.getFileName()), file);
-                digests.add(digest);
-                if (target != null) {
-                    write(target, digest);
-                }
+        for (List<Path> segments : TranscriptFiles.workerSegments(sessions)) {
+            if (segments.stream().allMatch(file -> TranscriptFiles.modifiedBefore(file, from))
+                    || segments.stream().noneMatch(file -> TranscriptFiles.session(file).startsWith(prefix))) {
+                continue;
+            }
+            ObjectNode digest = digest(TranscriptFiles.session(segments.get(segments.size() - 1)), segments);
+            digests.add(digest);
+            if (target != null) {
+                write(target, digest);
             }
         }
         return digests;
@@ -173,7 +189,32 @@ public final class SessionDigest {
 
     /** The digest of one worker transcript, streamed line by line; message text other than the report is never kept. */
     public static ObjectNode digest(String sessionId, Path file) {
+        return digest(sessionId, List.of(file));
+    }
+
+    /** One digest of a worker's transcript segments, oldest first; a record that a later segment repeats counts once. */
+    private static ObjectNode digest(String sessionId, List<Path> segments) {
         Tally tally = new Tally();
+        String name = String.valueOf(segments.get(0).getFileName());
+        String agent = name.substring("agent-".length(), name.length() - ".jsonl".length());
+        JsonNode meta = MAPPER.createObjectNode();
+        Set<String> records = new HashSet<>();
+        for (Path file : segments) {
+            tally(tally, file, records);
+            JsonNode found = meta(file.resolveSibling("agent-" + agent + ".meta.json"));
+            meta = found.isEmpty() ? meta : found;
+        }
+        ObjectNode entry = entryOf(sessionId, agent, meta, tally);
+        List<String> earlier = segments.stream().map(TranscriptFiles::session).distinct()
+                .filter(session -> segments.size() > 1 && !session.equals(sessionId)).toList();
+        if (!earlier.isEmpty()) {
+            var array = entry.putArray(EARLIER_SESSIONS);
+            earlier.forEach(array::add);
+        }
+        return entry;
+    }
+
+    private static void tally(Tally tally, Path file, Set<String> records) {
         try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             for (String line = reader.readLine(); line != null; line = reader.readLine()) {
                 if (line.isBlank()) {
@@ -182,16 +223,16 @@ public final class SessionDigest {
                 JsonNode node = SessionLedger.parse(line);
                 if (node == null) {
                     tally.add(MALFORMED);
-                } else {
+                    continue;
+                }
+                String record = node.path("uuid").asString("");
+                if (record.isEmpty() || records.add(record)) {
                     tallyLine(tally, node);
                 }
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        String name = String.valueOf(file.getFileName());
-        String agent = name.substring("agent-".length(), name.length() - ".jsonl".length());
-        return entryOf(sessionId, agent, meta(file.resolveSibling("agent-" + agent + ".meta.json")), tally);
     }
 
     private static JsonNode meta(Path file) {
@@ -411,7 +452,7 @@ public final class SessionDigest {
 
     /** True when a final report says the verify passed. */
     public static boolean claimsVerifyPass(String report) {
-        return CLAIM.matcher(report).find();
+        return CLAIM.matcher(report).results().anyMatch(match -> !NO_CLAIM.matcher(match.group()).find());
     }
 
     /** True when a {@code facts:} line reports a wrong fact ({@code wrong <id>: <evidence>}). */
