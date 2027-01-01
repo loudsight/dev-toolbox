@@ -1,5 +1,6 @@
 package com.loudsight.syn.spi;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -16,9 +17,14 @@ public record CommandDescriptor(String name, String group, String tier, String p
         keywords = List.copyOf(keywords);
     }
 
-    /** Whether every term appears in the name, purpose or keywords, ignoring case. */
+    /**
+     * Whether every word of every term appears in the name, purpose or keywords, ignoring case. A quoted term of
+     * several words is not a phrase: each word may be anywhere.
+     */
     public boolean matchesAll(List<String> terms) {
         String haystack = (name + ' ' + purpose + ' ' + String.join(" ", keywords)).toLowerCase(Locale.ROOT);
-        return terms.stream().allMatch(term -> haystack.contains(term.toLowerCase(Locale.ROOT)));
+        return terms.stream()
+                .flatMap(term -> Arrays.stream(term.strip().split("\\s+")))
+                .allMatch(word -> haystack.contains(word.toLowerCase(Locale.ROOT)));
     }
 }
