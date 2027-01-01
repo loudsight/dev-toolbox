@@ -293,6 +293,12 @@ class ReposLayoutTreeTest {
 
         assertEquals(0, landed.exit(), landed.stderr());
         assertEquals(git(gamma, "rev-parse", "main"), pin(main, "gamma"));
+        assertEquals(List.of(), TreeRemoval.libraryProblems(main, workspace.resolve("wt/moved")),
+                "the old checkout's commits are on the new name's branch");
+
+        commitFile(library, "after.txt", "after the landing, nowhere else");
+
+        assertTrue(TreeRemoval.libraryProblems(main, workspace.resolve("wt/moved")).toString().contains("alpha HEAD"));
     }
 
     @Test
