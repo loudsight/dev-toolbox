@@ -5,7 +5,7 @@ Per-release changes that need action in a repository using syn or the ai-dev-kit
 
 ## 0.0.9
 
-- **syn builds on `com.loudsight:parent` 0.3.0-SNAPSHOT** (was 0.2.1-SNAPSHOT). Action: make sure Maven can resolve that
+- **syn builds on `com.loudsight:parent` 0.3.0** (was 0.2.1-SNAPSHOT). Action: make sure Maven can resolve that
   version before bumping syn.
 - **Additions to the coordinator plan are limited to handed-over work and owner questions.** `coord-add-item --live`
   takes only text marked `[handed-over]` or `[owner]`. `coord-add-entry` writes a row only if its goal is marked
