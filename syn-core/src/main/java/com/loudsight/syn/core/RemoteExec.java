@@ -5,6 +5,7 @@ import com.loudsight.scriptkit.Shell;
 import com.loudsight.syn.spi.HostSync;
 import java.nio.file.Path;
 import java.io.PrintStream;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -36,6 +37,9 @@ public final class RemoteExec {
     /** The connect timeout when {@link #CONNECT_TIMEOUT_KEY} is unset or not a positive whole number. */
     public static final int DEFAULT_CONNECT_TIMEOUT_SECONDS = 60;
 
+    /** {@code remote.job.deadline-minutes} in the repo's syn settings: how long a detached run is waited for. */
+    public static final String JOB_DEADLINE_KEY = "remote.job.deadline-minutes";
+
     /** How often a detached run is polled for new output. */
     private static final long POLL_MILLIS = 2_000;
 
@@ -50,12 +54,19 @@ public final class RemoteExec {
      * @param hostSync the host setup; {@link #DEFAULT_HOST_SYNC} unless a plugin supplies one
      * @param launcher the command that starts syn in the host's checkout; see {@link #launcher}
      * @param connectTimeoutSeconds ssh's ConnectTimeout; see {@link #connectTimeout}
+     * @param jobDeadline how long a detached run is waited for; see {@link #jobDeadline}
      */
     public record Request(String host, String checkout, List<String> args, boolean sync, boolean detach, HostSync hostSync, String launcher,
-                          int connectTimeoutSeconds) {
+                          int connectTimeoutSeconds, Duration jobDeadline) {
 
         public Request {
             args = List.copyOf(args);
+        }
+
+        /** A request with the default job deadline. */
+        public Request(String host, String checkout, List<String> args, boolean sync, boolean detach, HostSync hostSync, String launcher,
+                       int connectTimeoutSeconds) {
+            this(host, checkout, args, sync, detach, hostSync, launcher, connectTimeoutSeconds, RemoteJob.DEFAULT_DEADLINE);
         }
 
         /** A request with the default connect timeout. */
@@ -93,6 +104,16 @@ public final class RemoteExec {
             return seconds > 0 ? seconds : DEFAULT_CONNECT_TIMEOUT_SECONDS;
         } catch (NumberFormatException ignored) {
             return DEFAULT_CONNECT_TIMEOUT_SECONDS;
+        }
+    }
+
+    /** {@link #JOB_DEADLINE_KEY} in the repo's syn settings when a positive whole number, else {@link RemoteJob#DEFAULT_DEADLINE}. */
+    public static Duration jobDeadline(Path repoRoot) {
+        try {
+            int minutes = Integer.parseInt(SynConfig.load(repoRoot).get(JOB_DEADLINE_KEY).orElse("").strip());
+            return minutes > 0 ? Duration.ofMinutes(minutes) : RemoteJob.DEFAULT_DEADLINE;
+        } catch (NumberFormatException ignored) {
+            return RemoteJob.DEFAULT_DEADLINE;
         }
     }
 
@@ -152,14 +173,15 @@ public final class RemoteExec {
     public static int run(Request request, PrintStream out, PrintStream err) throws InterruptedException {
         String script = script(request.checkout(), request.args(), request.sync(), request.hostSync(), request.launcher());
         return request.detach()
-                ? runDetached(request.host(), script, request.connectTimeoutSeconds(), out, err)
+                ? runDetached(request, script, out, err)
                 : Cmd.of(sshCommand(request.host(), script, request.connectTimeoutSeconds())).stream();
     }
 
-    private static int runDetached(String host, String script, int connectSeconds, PrintStream out, PrintStream err) throws InterruptedException {
+    private static int runDetached(Request request, String script, PrintStream out, PrintStream err) throws InterruptedException {
+        String host = request.host();
         String runId = "syn-" + LocalDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss", Locale.ROOT))
                 + "-" + ProcessHandle.current().pid();
-        RemoteJob job = new RemoteJob(host, runId, err::println, connectSeconds);
+        RemoteJob job = new RemoteJob(host, runId, err::println, request.connectTimeoutSeconds()).deadline(request.jobDeadline());
         job.launch(script);
         err.println("syn: detached on " + host + " as " + runId + " (survives a dropped connection); log " + job.logPath());
         job.awaitDoneStreaming(POLL_MILLIS, out);

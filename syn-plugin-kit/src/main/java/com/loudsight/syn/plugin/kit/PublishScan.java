@@ -69,13 +69,18 @@ final class PublishScan {
         return items;
     }
 
-    /** A directory tree (or one file): every path, then every line of every text file, skipping build output and VCS data. */
+    /**
+     * A directory tree (or one file): every path, then every line of every text file, skipping build output and VCS data.
+     * In a checkout, also skips {@code .mvn/maven.config} when git both ignores and does not track it: a parallel-work
+     * tree writes its own absolute paths there, and git will never publish it.
+     */
     static List<Item> tree(Path root) throws IOException {
         List<Item> items = new ArrayList<>();
         if (Files.isRegularFile(root)) {
             addFile(items, Objects.requireNonNullElse(root.getFileName(), root).toString(), root);
             return items;
         }
+        boolean checkout = Files.exists(root.resolve(".git"));
         Files.walkFileTree(root, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
@@ -86,11 +91,21 @@ final class PublishScan {
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                addFile(items, root.relativize(file).toString(), file);
+                // A linked worktree's .git is a file holding an absolute path; git never publishes anything of that name.
+                if (!".git".equals(String.valueOf(file.getFileName())) && !(checkout && isLocalMavenConfig(root, file))) {
+                    addFile(items, root.relativize(file).toString(), file);
+                }
                 return FileVisitResult.CONTINUE;
             }
         });
         return items;
+    }
+
+    /** {@code check-ignore} reports no tracked file, and fails on anything it cannot judge: both are then scanned. */
+    private static boolean isLocalMavenConfig(Path root, Path file) {
+        return file.endsWith(Path.of(".mvn", "maven.config"))
+                && Cmd.of("git", "check-ignore", "--quiet", "--", root.relativize(file).toString())
+                        .dir(root).discardErr().capture().ok();
     }
 
     /** Checks every item; the findings are in order, with repeats removed. */

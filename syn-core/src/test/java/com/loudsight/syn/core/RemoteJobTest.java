@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.loudsight.scriptkit.Cmd;
+import com.loudsight.syn.spi.CommandExit;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -14,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -144,6 +147,22 @@ class RemoteJobTest {
 
         Thread.sleep(300);
         assertFalse(Files.exists(Path.of(job.donePath())), "the marker exists only when the job has ended");
+        // end it so the test leaves nothing running
+        Cmd.of("pkill", "-f", job.scriptPath()).capture();
+    }
+
+    @Test
+    void pastItsDeadlineTheWaitGivesUpNamingTheLogAndMarkerAndLeavesTheJob() throws Exception {
+        RemoteJob job = job("job-f").deadline(Duration.ofMillis(200));
+        job.launch("sleep 5\n");
+
+        assertEquals(1, assertThrows(CommandExit.class, () -> job.awaitDone(50)).code());
+        assertEquals(1, assertThrows(CommandExit.class,
+                () -> job.awaitDoneStreaming(50, new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8))).code());
+
+        String last = said.get(said.size() - 1);
+        assertTrue(last.contains(job.logPath()) && last.contains(job.donePath()) && last.contains("may still be running"), last);
+        assertTrue(Files.exists(Path.of(job.scriptPath())), "the job's files stay on the host");
         // end it so the test leaves nothing running
         Cmd.of("pkill", "-f", job.scriptPath()).capture();
     }

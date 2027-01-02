@@ -22,6 +22,8 @@ public final class EntryAdd {
 
     /** The tag columns the entries table must have before an entry can be added. */
     public static final List<String> TAG_COLUMNS = List.of("serves", "class", "modules", "blocked-by");
+    /** Characters of the goal a row's title cell keeps. */
+    private static final int TITLE_CHARS = 60;
     private static final String KINDS = Arrays.stream(EntryClass.Kind.values()).map(EntryClass.Kind::token)
             .reduce((a, b) -> a + ", " + b).orElse("");
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]*");
@@ -212,7 +214,7 @@ public final class EntryAdd {
     private static List<String> cells(CoordPlan.Table table, Request request) {
         Map<String, @Nullable String> values = new LinkedHashMap<>();
         values.put("id", request.id());
-        values.put("title", EntryMigrate.titleText(request.goal()));
+        values.put("title", titleText(request.goal()));
         values.put("entry", EntryFiles.cell(request.id()));
         values.put("status", RowStatus.READY.word());
         values.put("sha", "-");
@@ -221,6 +223,20 @@ public final class EntryAdd {
         values.put("modules", request.modules());
         values.put("blocked-by", request.blockedBy());
         return table.header().stream().map(column -> escape(values.get(column))).toList();
+    }
+
+    /**
+     * The first {@value #TITLE_CHARS} characters of {@code goal}, unescaped; backticks are dropped when the cut
+     * would leave one unpaired.
+     */
+    private static String titleText(String goal) {
+        String flat = goal.strip();
+        int end = flat.offsetByCodePoints(0, Math.min(TITLE_CHARS, flat.codePointCount(0, flat.length())));
+        String cut = flat.substring(0, end).strip();
+        if (cut.chars().filter(c -> c == '`').count() % 2 != 0) {
+            cut = cut.replace("`", "");
+        }
+        return cut;
     }
 
     /** Cell text as the parser reads it back: trimmed, a pipe escaped, an empty value written {@code -}. */

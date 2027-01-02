@@ -304,6 +304,56 @@ class PublishCheckPrivateTest {
     }
 
     @Test
+    void aTreeSkipsAWorktreesOwnWiring(@TempDir Path base) throws Exception {
+        Path main = base.resolve("main");
+        publicRepo(main);
+        commit(main, "start", "t <t@t>");
+        Path root = base.resolve(TERM);
+        Cmd.of("git", "worktree", "add", "-q", "--detach", root.toString()).dir(main).discardErr().capture().orThrow();
+        Fixtures.write(main.resolve(".git/info/exclude"), ".mvn/maven.config\n");
+        Fixtures.write(root.resolve(".mvn/maven.config"), "-Dmaven.repo.local=/" + TERM + "\n");
+        assertTrue(Files.readString(root.resolve(".git")).contains(TERM), "the .git file names the private path");
+
+        Result result = tree(base, root);
+
+        assertEquals(ExitCodes.OK, result.exit(), result.stdout());
+    }
+
+    @Test
+    void aMavenConfigGitWouldPublishIsStillChecked(@TempDir Path base) throws Exception {
+        Path tracked = base.resolve("tracked");
+        publicRepo(tracked);
+        Fixtures.write(tracked.resolve(".mvn/maven.config"), "-Dhost=" + TERM + "\n");
+        stage(tracked);
+        Fixtures.write(tracked.resolve(".git/info/exclude"), ".mvn/maven.config\n");
+        Path unignored = base.resolve("unignored");
+        publicRepo(unignored);
+        Fixtures.write(unignored.resolve(".mvn/maven.config"), "-Dhost=" + TERM + "\n");
+        Path plain = base.resolve("plain");
+        Fixtures.write(plain.resolve(".mvn/maven.config"), "-Dhost=" + TERM + "\n");
+        Fixtures.write(plain.resolve(".gitignore"), ".mvn/maven.config\n");
+
+        for (Path root : List.of(tracked, unignored, plain)) {
+            Result result = tree(base, root);
+
+            assertEquals(ExitCodes.FAILURE, result.exit(), result.stdout());
+            assertTrue(result.stdout().contains("maven.config:1"), result.stdout());
+        }
+    }
+
+    @Test
+    void anIgnoredFileOtherThanTheMavenWiringIsStillChecked(@TempDir Path root) throws Exception {
+        publicRepo(root);
+        Fixtures.write(root.resolve(".gitignore"), "notes.txt\n");
+        Fixtures.write(root.resolve("notes.txt"), TERM + "\n");
+
+        Result result = tree(root, root);
+
+        assertEquals(ExitCodes.FAILURE, result.exit(), result.stdout());
+        assertTrue(result.stdout().contains("notes.txt:1"), result.stdout());
+    }
+
+    @Test
     void aSingleTextFileIsChecked(@TempDir Path root) throws Exception {
         Path post = Fixtures.write(root.resolve("post.md"), "# A post\nI deploy to " + TERM + " daily.\n");
 
@@ -382,6 +432,11 @@ class PublishCheckPrivateTest {
     private static Result staged(Path root) throws Exception {
         return Fixtures.run(new PublishCheckPrivate(), root, "--staged", "--repo", root.toString(),
                 "--denylist", denylistPath(root).toString(), "--scanner", "true");
+    }
+
+    private static Result tree(Path base, Path root) throws Exception {
+        return Fixtures.run(new PublishCheckPrivate(), base, "--path", root.toString(),
+                "--denylist", denylistPath(base).toString(), "--scanner", "none");
     }
 
     private static Path denylist(Path root, String... lines) throws IOException {

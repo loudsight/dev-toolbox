@@ -16,8 +16,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The entry files of a pointer table ({@code entries/<ID>.md} next to the plan): where a row's {@code entry} cell
  * points, the text a new entry gets, and the lint rules {@code entry-missing}, {@code entry-orphan} and
- * {@code entry-section-missing}; a ready entry's Next action also feeds the {@code coord.reason-field} check ({@code <field>-reason-missing}). A legacy table
- * (no {@code entry} column) has none of this.
+ * {@code entry-section-missing}; a ready entry's Next action also feeds the {@code coord.reason-field} check
+ * ({@code <field>-reason-missing}).
  */
 public final class EntryFiles {
 
