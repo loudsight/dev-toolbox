@@ -26,6 +26,10 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class PublishCheckPrivateTest {
 
+    /** Files a test keeps beside the repo it checks, which must not be part of that repo. */
+    @TempDir
+    static Path outside;
+
     private static final String TERM = "hush-host.invalid";
     private static final String FAKE_GITHUB_TOKEN = "gh" + "p_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
     private static final String FAKE_AWS_KEY = "AK" + "IA" + "QWERTYUIOPASDFGH";
@@ -381,7 +385,7 @@ class PublishCheckPrivateTest {
     }
 
     private static Path denylist(Path root, String... lines) throws IOException {
-        Path file = root.resolveSibling(root.getFileName() + "-denylist.txt");
+        Path file = outside.resolve(root.getFileName() + "-denylist.txt");
         Files.write(file, List.of(lines), StandardCharsets.UTF_8);
         return file;
     }
@@ -407,7 +411,7 @@ class PublishCheckPrivateTest {
 
     /** A scanner stand-in that ignores its arguments and exits with {@code code}. */
     private static Path stubScanner(Path root, int code) throws IOException {
-        Path script = root.resolveSibling(root.getFileName() + "-scanner-" + code + ".sh");
+        Path script = outside.resolve(root.getFileName() + "-scanner-" + code + ".sh");
         Files.writeString(script, "#!/bin/sh\necho 'stub scanner output'\nexit " + code + "\n", StandardCharsets.UTF_8);
         Files.setPosixFilePermissions(script, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         return script;

@@ -57,6 +57,9 @@ class WorktreeHelpersTest {
         Files.writeString(main.resolve(".syn/config.properties"), "worktree.branch=main\nworktree.archive=" + archive
                 + "\nworktree.sweep.transcripts=" + temp.resolve("projects") + "\nworktree.sweep.idle-hours=1\n");
         git(main, "init", "-q", "-b", "main");
+        // The code under test runs git without the -c options above, and the machine may have no identity of its own.
+        git(main, "config", "user.name", "t");
+        git(main, "config", "user.email", "t@t");
         git(main, "submodule", "add", "-q", library.toString(), "lib");
         git(main, "add", ".");
         git(main, "commit", "-q", "-m", "main");

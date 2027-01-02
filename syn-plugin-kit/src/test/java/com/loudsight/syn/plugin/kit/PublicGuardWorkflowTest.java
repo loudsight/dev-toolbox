@@ -29,6 +29,10 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class PublicGuardWorkflowTest {
 
+    /** Files a test keeps beside the repo it checks, which must not be part of that repo. */
+    @TempDir
+    static Path outside;
+
     private static final String TERM = "hush-host.invalid";
     private static final String ZEROS = "0000000000000000000000000000000000000000";
     private static final String AUTHOR = "A U Thor <author@example.invalid>";
@@ -40,7 +44,7 @@ class PublicGuardWorkflowTest {
     @BeforeAll
     static void extractTheScript() throws IOException {
         assumeTrue(Cmd.of("sh", "-c", "command -v git && command -v java").discardErr().capture().ok(), "git and java are needed");
-        Path bin = Files.createTempDirectory("stub-syn-bin");
+        Path bin = Files.createDirectory(outside.resolve("stub-syn-bin"));
         Path syn = bin.resolve("syn");
         Files.writeString(syn, "#!/bin/sh\nexec java -cp '" + System.getProperty("java.class.path")
                 + "' com.loudsight.syn.plugin.kit.StubSyn \"$@\"\n", StandardCharsets.UTF_8);
@@ -386,7 +390,7 @@ class PublicGuardWorkflowTest {
     }
 
     private static Path stubScanner(Path repo, int code) throws IOException {
-        Path file = repo.resolveSibling(repo.getFileName() + "-scanner-" + code + ".sh");
+        Path file = outside.resolve(repo.getFileName() + "-scanner-" + code + ".sh");
         Files.writeString(file, "#!/bin/sh\necho 'stub scanner output'\nexit " + code + "\n", StandardCharsets.UTF_8);
         Files.setPosixFilePermissions(file, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         return file;
