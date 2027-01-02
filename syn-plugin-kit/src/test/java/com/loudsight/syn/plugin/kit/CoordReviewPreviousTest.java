@@ -385,6 +385,34 @@ class CoordReviewPreviousTest {
         assertTrue(result.stdout().contains("flags: claim-no-verify "), result.stdout());
     }
 
+    private static String chained(String uuid, String parent, String content, String role) {
+        return "{\"type\":\"" + role + "\",\"uuid\":\"" + uuid + "\",\"parentUuid\":\"" + parent
+                + "\",\"timestamp\":\"2026-11-10T11:00:05.000Z\",\"message\":{\"content\":[" + content + "]}}\n";
+    }
+
+    @Test
+    void aResumedWorkersClaimIsBackedByTheVerifyOfAnEarlierReviewedSession(@TempDir Path root, @TempDir Path projects) throws Exception {
+        session(projects, "done0001", 120);
+        session(projects, "done0002", 120);
+        ledgerRow(root, now(), "done0001");
+        String call = "{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"mvn -o ";
+        String result = "{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"content\":\"out\"}";
+        String report = "{\"type\":\"tool_use\",\"id\":\"t2\",\"name\":\"Bash\",\"input\":{\"command\":\"git add pom.xml\"}},"
+                + "{\"type\":\"text\",\"text\":\"verify: passed\"}";
+        // ar verified before it was resumed; az only compiled.
+        for (String[] worker : new String[][] {{"ar", "verify"}, {"az", "compile"}}) {
+            String agent = worker[0];
+            Files.writeString(projects.resolve("done0001/subagents/agent-" + agent + ".jsonl"),
+                    chained(agent + "1", "", call + worker[1] + "\"}}", "assistant") + chained(agent + "2", agent + "1", result, "user"));
+            Files.writeString(projects.resolve("done0002/subagents/agent-" + agent + ".jsonl"),
+                    chained(agent + "3", agent + "2", report, "assistant"));
+        }
+
+        Result review = run(root, projects, true, "--session", "done0002", "--quiet-minutes", "0");
+
+        assertTrue(review.stdout().contains("flags: claim-no-verify 1,"), review.stdout());
+    }
+
     @Test
     void coordinatorMetricsCountIdleGapsAndNonBookkeepingCalls(@TempDir Path root, @TempDir Path projects) throws Exception {
         session(projects, "done0001", 120);

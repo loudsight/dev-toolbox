@@ -413,6 +413,24 @@ class SessionDigestTest {
     }
 
     @Test
+    void searchingForMavenIsNotRunningIt(@TempDir Path dir) throws Exception {
+        JsonNode digest = digestOf(dir, bash("t1", "grep -n -E 'mvn|fg' worker.md"), bash("t2", "ls /repos/persistence/.mvn"),
+                report("Nothing changed; the verify of the dependency jar can race during a pass"));
+
+        assertTrue(digest.path("claimsVerifyPass").asBoolean());
+        assertFalse(digest.path("claimWithoutVerify").asBoolean());
+    }
+
+    @Test
+    void mavenRunThroughAPathOrAWrapperStillCounts(@TempDir Path dir) throws Exception {
+        for (String command : List.of("cd /r && ./mvnw -q compile", "/opt/maven/bin/mvn -o compile", "bash -ic 'mvn -B package'")) {
+            JsonNode digest = digestOf(dir, bash("t1", command), report("verify: pass"));
+
+            assertTrue(digest.path("claimWithoutVerify").asBoolean(), command);
+        }
+    }
+
+    @Test
     void anOwnLockedVerifyResultLineWithNoCallBehindItIsFlagged(@TempDir Path dir) throws Exception {
         JsonNode digest = digestOf(dir, report("scripts/syn build-run-locked verify -o -f pom.xml passed"));
 

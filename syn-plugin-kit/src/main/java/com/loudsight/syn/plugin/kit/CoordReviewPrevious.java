@@ -173,6 +173,8 @@ public final class CoordReviewPrevious implements SynCommand {
             return ExitCodes.OK;
         }
         List<ObjectNode> digests = digestAll(candidates);
+        // A resumed worker's verify may be in an earlier, already reviewed session.
+        SessionDigest.judgeResumed(digests, sessions(dirs));
         Set<String> ids = candidates.stream().map(s -> String.valueOf(s.getFileName())).collect(Collectors.toSet());
         List<String[]> prior = rows.stream().filter(row -> !ids.contains(row[1])).toList();
         if (!full) {
