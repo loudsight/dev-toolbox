@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -49,7 +50,41 @@ class ScriptKitTest {
 
     @Test
     void timesOut() {
-        assertThrows(Cmd.CmdException.class, () -> Cmd.of("sleep", "5").timeout(Duration.ofMillis(200)).capture());
+        Cmd.CmdException failure = assertThrows(Cmd.CmdException.class,
+                () -> Cmd.of("sleep", "5").timeout(Duration.ofMillis(200), "check the host").capture());
+        assertTrue(failure.timedOut());
+        String message = String.valueOf(failure.getMessage());
+        assertTrue(message.startsWith("timed out after PT0.2S: sleep 5"), message);
+        assertTrue(message.endsWith("; check the host"), message);
+    }
+
+    @Test
+    void aProcessLeftHoldingTheOutputCannotOutlastTheLimit() {
+        long start = System.nanoTime();
+        Cmd.CmdException failure = assertThrows(Cmd.CmdException.class,
+                () -> Cmd.of("sh", "-c", "sleep 8 & echo x").timeout(Duration.ofSeconds(1)).capture());
+        assertTrue(failure.timedOut(), String.valueOf(failure.getMessage()));
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).toSeconds() < 5, "bounded by the limit, not by the orphan");
+    }
+
+    @Test
+    void expiryKillsWhatTheCommandStarted(@TempDir Path temp) throws Exception {
+        Path pid = temp.resolve("pid");
+        assertThrows(Cmd.CmdException.class,
+                () -> Cmd.of("sh", "-c", "sleep 30 & echo $! > " + pid + "; wait").timeout(Duration.ofSeconds(1)).capture());
+        ProcessHandle child = ProcessHandle.of(Long.parseLong(Files.readString(pid).strip())).orElse(null);
+        if (child != null) {
+            child.onExit().get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void stdinTheCommandNeverReadsCannotOutlastTheLimit() {
+        String large = "x".repeat(4 << 20);
+        Cmd.CmdException failure = assertThrows(Cmd.CmdException.class,
+                () -> Cmd.of("sleep", "5").stdin(large).timeout(Duration.ofMillis(500)).capture());
+        assertTrue(failure.timedOut(), String.valueOf(failure.getMessage()));
+        assertEquals(large, Cmd.of("cat").stdin(large).timeout(Duration.ofSeconds(20)).capture().stdout(), "fed and read at once");
     }
 
     @Test

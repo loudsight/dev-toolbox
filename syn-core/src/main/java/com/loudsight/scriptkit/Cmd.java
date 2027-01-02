@@ -13,7 +13,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -26,10 +29,17 @@ import org.jspecify.annotations.Nullable;
         justification = "Running commands is this class's purpose; its callers are the repo's own scripts, run by a developer or agent, not a service handling outside input.")
 public final class Cmd {
 
+    /** What the output is given after the command exits, even when the limit has all but passed. */
+    private static final Duration DRAIN_GRACE = Duration.ofSeconds(1);
+
+    /** Its own thread per pipe: one left blocked by an orphan must not starve a shared pool or keep the JVM alive. */
+    private static final Executor PIPES = task -> Thread.ofPlatform().daemon().name("cmd-pipe").start(task);
+
     private final List<String> command;
     private final Map<String, String> environment = new LinkedHashMap<>();
     private @Nullable Path directory;
     private @Nullable Duration timeout;
+    private @Nullable String timeoutAdvice;
     private @Nullable String input;
     private boolean mergeErr;
     private ProcessBuilder.Redirect errors = ProcessBuilder.Redirect.INHERIT;
@@ -56,10 +66,20 @@ public final class Cmd {
         return this;
     }
 
-    /** Kills the command, and fails the call, once this elapses. */
+    /**
+     * Fails the call once this elapses, killing the command and the processes it started. A command that has exited
+     * while a process it left behind still holds its captured output fails the same way; that orphan cannot be
+     * found any more, so it is left running.
+     */
     public Cmd timeout(Duration limit) {
         this.timeout = limit;
         return this;
+    }
+
+    /** As {@link #timeout(Duration)}, adding {@code advice} to the failure's message. */
+    public Cmd timeout(Duration limit, String advice) {
+        this.timeoutAdvice = advice;
+        return timeout(limit);
     }
 
     /** Throws stderr away ({@code 2>/dev/null}). */
@@ -126,26 +146,60 @@ public final class Cmd {
     private Result run(ProcessBuilder builder, boolean captureOutput) {
         try {
             Process process = builder.start();
-            if (input != null) {
-                try (OutputStream in = process.getOutputStream()) {
-                    in.write(input.getBytes(StandardCharsets.UTF_8));
-                }
-            }
+            long deadline = timeout == null ? 0 : System.nanoTime() + timeout.toNanos();
+            // Both pipes have their own thread: a full one would otherwise block this one, past any limit.
             CompletableFuture<String> stdout = captureOutput
-                    ? CompletableFuture.supplyAsync(() -> readAll(process.getInputStream()))
+                    ? CompletableFuture.supplyAsync(() -> readAll(process.getInputStream()), PIPES)
                     : CompletableFuture.completedFuture("");
+            String text = input;
+            CompletableFuture<Void> fed = text == null
+                    ? CompletableFuture.completedFuture(null)
+                    : CompletableFuture.runAsync(() -> write(process.getOutputStream(), text), PIPES);
             if (timeout == null) {
                 process.waitFor();
             } else if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly();
-                throw new CmdException("timed out after " + timeout + ": " + this);
+                kill(process);
+                throw timedOut("");
             }
-            return new Result(process.exitValue(), stdout.join());
+            await(fed, deadline);
+            return new Result(process.exitValue(), await(stdout, deadline));
         } catch (IOException e) {
             throw new CmdException("could not start: " + this, e);
+        } catch (ExecutionException e) {
+            throw new CmdException("could not run: " + this, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CmdException("interrupted: " + this, e);
+        }
+    }
+
+    private <T> T await(CompletableFuture<T> pipe, long deadline) throws InterruptedException, ExecutionException {
+        if (timeout == null) {
+            return pipe.get();
+        }
+        try {
+            return pipe.get(Math.max(deadline - System.nanoTime(), DRAIN_GRACE.toNanos()), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException ignored) {
+            throw timedOut(" (it exited, but a process it started still holds its pipes)");
+        }
+    }
+
+    /** The descendants are listed first: once their parent is dead they cannot be found. */
+    private static void kill(Process process) {
+        List<ProcessHandle> descendants = process.descendants().toList();
+        process.destroyForcibly();
+        descendants.forEach(ProcessHandle::destroyForcibly);
+    }
+
+    private CmdException timedOut(String detail) {
+        return new CmdException("timed out after " + timeout + ": " + this + detail + (timeoutAdvice == null ? "" : "; " + timeoutAdvice), true);
+    }
+
+    private static void write(OutputStream stream, String text) {
+        try (stream) {
+            stream.write(text.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 
@@ -182,12 +236,25 @@ public final class Cmd {
 
         private static final long serialVersionUID = 1L;
 
+        private final boolean timedOut;
+
         CmdException(String message) {
+            this(message, false);
+        }
+
+        private CmdException(String message, boolean timedOut) {
             super(message);
+            this.timedOut = timedOut;
         }
 
         CmdException(String message, Throwable cause) {
             super(message, cause);
+            this.timedOut = false;
+        }
+
+        /** Whether the command's {@link Cmd#timeout} passed, rather than it failing some other way. */
+        public boolean timedOut() {
+            return timedOut;
         }
     }
 }

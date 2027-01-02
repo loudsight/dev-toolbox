@@ -7,6 +7,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -23,6 +24,9 @@ public final class RemoteJob {
 
     /** Attempts for the reconnect-prone steps after the job has finished. */
     public static final int RETRIES = 5;
+
+    /** How long the await methods wait for a job unless {@link #deadline} says otherwise. */
+    public static final Duration DEFAULT_DEADLINE = Duration.ofMinutes(90);
 
     /** The ssh and scp programs to run; the real ones, or a stand-in in a test. */
     public record Transport(String ssh, String scp) {
@@ -42,6 +46,7 @@ public final class RemoteJob {
     private final long retryMillis;
     private final String directory;
     private final List<String> pollOptions;
+    private Duration deadline = DEFAULT_DEADLINE;
 
     public RemoteJob(String host, String runId, Consumer<String> say) {
         this(host, runId, say, RemoteExec.DEFAULT_CONNECT_TIMEOUT_SECONDS);
@@ -64,6 +69,12 @@ public final class RemoteJob {
         this.retryMillis = retryMillis;
         this.directory = directory;
         this.pollOptions = RemoteExec.sshOptions(connectSeconds);
+    }
+
+    /** Replaces {@link #DEFAULT_DEADLINE}, the longest the await methods wait before giving up on the job. */
+    public RemoteJob deadline(Duration limit) {
+        this.deadline = limit;
+        return this;
     }
 
     /** {@code ssh OPTIONS host command}, the poll shape: ConnectTimeout and ServerAlive options first. */
@@ -93,14 +104,17 @@ public final class RemoteJob {
 
     /** Copies {@code body} to the host and starts it detached; returns once it is running, not when it ends. */
     public void launch(String body) {
-        must(Cmd.of(transport.ssh(), host, "cat > " + scriptPath()).stdin(body).stream());
+        must(SshLimit.CHANGE.on(Cmd.of(transport.ssh(), host, "cat > " + scriptPath())).stdin(body).stream());
         // chmod, the run and capturing its exit code all happen inside one backgrounded bash -c, so the
         // whole job's stdio (not just part of it) is detached from this ssh channel.
-        must(Cmd.of(transport.ssh(), host, "nohup setsid bash -c 'chmod +x " + scriptPath() + "; bash " + scriptPath() + " > " + logPath()
-                + " 2>&1; echo $? > " + donePath() + "' < /dev/null > /dev/null 2>&1 &").stdin("").stream());
+        must(SshLimit.CHANGE.on(Cmd.of(transport.ssh(), host, "nohup setsid bash -c 'chmod +x " + scriptPath() + "; bash " + scriptPath() + " > " + logPath()
+                + " 2>&1; echo $? > " + donePath() + "' < /dev/null > /dev/null 2>&1 &")).stdin("").stream());
     }
 
-    /** Polls until the exit-code marker exists. Reconnecting is expected: only this loop needs a live connection. */
+    /**
+     * Polls until the exit-code marker exists. Reconnecting is expected: only this loop needs a live connection. Past
+     * the {@link #deadline} it stops waiting with a {@link CommandExit}, leaving the job and its files on the host.
+     */
     public void awaitDone(long pollMillis) throws InterruptedException {
         awaitDone(pollMillis, "", ignored -> { });
     }
@@ -113,8 +127,9 @@ public final class RemoteJob {
     public void awaitDone(long pollMillis, String probe, Consumer<String> onProbe) throws InterruptedException {
         String command = "test -f " + donePath() + " && echo DONE || echo RUNNING"
                 + (probe.isBlank() ? "" : "; echo '" + PROBE_MARKER + "'; { " + probe + "; } 2>/dev/null || true");
+        long end = System.nanoTime() + deadline.toNanos();
         while (true) {
-            Cmd.Result status = poll(command).stdin("").discardErr().capture();
+            Cmd.Result status = attempt(SshLimit.READ, poll(command).stdin("").discardErr());
             if (status.ok()) {
                 String output = status.stdout();
                 int marker = output.indexOf(PROBE_MARKER);
@@ -128,6 +143,7 @@ public final class RemoteJob {
             } else {
                 say.accept("⚠️  Connection to " + host + " interrupted - retrying in " + pollMillis / 1000 + "s (the detached job keeps running regardless)...");
             }
+            stopIfOverdue(end);
             Thread.sleep(pollMillis);
         }
     }
@@ -138,10 +154,11 @@ public final class RemoteJob {
      */
     public void awaitDoneStreaming(long pollMillis, PrintStream sink) throws InterruptedException {
         long offset = 0;
+        long end = System.nanoTime() + deadline.toNanos();
         while (true) {
             String command = "if [ -f " + logPath() + " ]; then tail -c +" + (offset + 1) + " " + logPath() + "; fi; printf '" + STATE_MARKER.replace("\n", "\\n")
                     + "'; if [ -f " + donePath() + " ]; then echo DONE; else echo RUNNING; fi";
-            Cmd.Result poll = poll(command).stdin("").discardErr().capture();
+            Cmd.Result poll = attempt(SshLimit.READ, poll(command).stdin("").discardErr());
             if (poll.ok()) {
                 Chunk chunk = Chunk.parse(poll.stdout());
                 if (chunk != null) {
@@ -156,7 +173,30 @@ public final class RemoteJob {
             } else {
                 say.accept("⚠️  Connection to " + host + " interrupted - retrying in " + pollMillis / 1000 + "s (the detached job keeps running regardless)...");
             }
+            stopIfOverdue(end);
             Thread.sleep(pollMillis);
+        }
+    }
+
+    private void stopIfOverdue(long end) {
+        if (System.nanoTime() - end >= 0) {
+            say.accept("⚠️  Gave up waiting for " + runId + " on " + host + " after " + deadline.toMinutes()
+                    + " min. It was not stopped and may still be running on the host; check before re-running: log " + logPath()
+                    + ", done marker " + donePath());
+            throw new CommandExit(1);
+        }
+    }
+
+    /** {@code command}'s captured result; one that ran past {@code limit} reads as a failed ssh call. */
+    private Cmd.Result attempt(SshLimit limit, Cmd command) {
+        try {
+            return limit.on(command).capture();
+        } catch (Cmd.CmdException e) {
+            if (!e.timedOut()) {
+                throw e;
+            }
+            say.accept("⚠️  " + e.getMessage());
+            return new Cmd.Result(255, "");
         }
     }
 
@@ -186,7 +226,7 @@ public final class RemoteJob {
 
     /** Copies the whole log down, retrying; false when it could not (it then stays on the host). */
     public boolean fetchLog(Path local) throws InterruptedException {
-        return retry(() -> Cmd.of(transport.scp(), "-q", host + ":" + logPath(), local.toString()).stdin("").capture().ok());
+        return retry(() -> attempt(SshLimit.TRANSFER, Cmd.of(transport.scp(), "-q", host + ":" + logPath(), local.toString()).stdin("")).ok());
     }
 
     /** Copies the log down and writes it to {@code sink}; false when it could not be fetched. */
@@ -208,7 +248,7 @@ public final class RemoteJob {
     public String exitCode() throws InterruptedException {
         AtomicReference<String> holder = new AtomicReference<>("");
         retry(() -> {
-            Cmd.Result done = Cmd.of(transport.ssh(), host, "cat " + donePath()).stdin("").discardErr().capture();
+            Cmd.Result done = attempt(SshLimit.READ, Cmd.of(transport.ssh(), host, "cat " + donePath()).stdin("").discardErr());
             holder.set(done.stdout().strip());
             return done.ok();
         });
@@ -217,8 +257,8 @@ public final class RemoteJob {
 
     /** Removes the job's files from the host, plus any {@code extra} paths. */
     public void cleanup(String... extra) {
-        Cmd.of(transport.ssh(), host, "rm -f " + scriptPath() + " " + logPath() + " " + donePath() + " " + String.join(" ", List.of(extra)))
-                .stdin("").discardErr().capture();
+        attempt(SshLimit.CHANGE, Cmd.of(transport.ssh(), host, "rm -f " + scriptPath() + " " + logPath() + " " + donePath() + " " + String.join(" ", List.of(extra)))
+                .stdin("").discardErr());
     }
 
     private boolean retry(BooleanSupplier attempt) throws InterruptedException {
