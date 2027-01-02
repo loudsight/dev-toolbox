@@ -49,8 +49,10 @@ public final class SessionDigest {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private static final int REPORT_HEAD = 200;
-    /** Maven itself, or the {@code syn} command that runs it with the same arguments. */
-    private static final Pattern MVN = Pattern.compile("\\bmvn\\b|\\bsyn\\s+build-run-locked\\b");
+    /** Maven itself followed by a goal or option (a search for "mvn" runs nothing), or the {@code syn} command that runs it. */
+    private static final Pattern MVN = Pattern.compile("(?<![.\\w-])mvnw?(?=\\s+([\"']?[-$]|[\\w.-]+:[\\w-]"
+            + "|(clean|validate|initialize|compile|test-compile|test|package|verify|install|deploy|site)(?![\\w-])))"
+            + "|\\bsyn\\s+build-run-locked\\b");
     private static final Pattern SHELL_BACKGROUNDED = Pattern.compile("(?<!&)&\\s*$");
     /** How the tool result of a call that is still running starts. */
     private static final Pattern STILL_RUNNING = Pattern.compile(
@@ -134,6 +136,29 @@ public final class SessionDigest {
             }
         }
         return digests;
+    }
+
+    /**
+     * For a caller that digests one segment at a time: clears {@code claimWithoutVerify} on those of {@code digests} whose
+     * worker, its segments in {@code sessions} read as one transcript, has a passing verify. Token counts are untouched.
+     */
+    public static void judgeResumed(List<ObjectNode> digests, List<Path> sessions) {
+        List<ObjectNode> flagged = digests.stream().filter(digest -> digest.path("claimWithoutVerify").asBoolean()).toList();
+        if (flagged.isEmpty()) {
+            return;
+        }
+        for (List<Path> segments : TranscriptFiles.workerSegments(sessions)) {
+            String name = String.valueOf(segments.get(0).getFileName());
+            List<String> owners = segments.stream().map(TranscriptFiles::session).toList();
+            List<ObjectNode> own = flagged.stream()
+                    .filter(digest -> name.equals("agent-" + digest.path("agent").asString("") + ".jsonl")
+                            && owners.contains(digest.path("session").asString("")))
+                    .toList();
+            if (segments.size() > 1 && !own.isEmpty()
+                    && digest(owners.get(owners.size() - 1), segments).path(VERIFY_PASSED).asInt() > 0) {
+                own.forEach(digest -> digest.put("claimWithoutVerify", false));
+            }
+        }
     }
 
     private static void write(Path target, ObjectNode digest) {
