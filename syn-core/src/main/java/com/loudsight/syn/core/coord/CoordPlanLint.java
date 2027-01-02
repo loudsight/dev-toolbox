@@ -30,7 +30,7 @@ public final class CoordPlanLint {
     public static final Set<String> STATUSES = RowStatus.words();
 
     private static final List<String> REQUIRED_COLUMNS = List.of("id", "status", "sha", "entry");
-    /** What a plan of the retired row shape (no {@code entry} column) is told. */
+    /** What a plan whose entries table has no {@code entry} column is told. */
     static final String NO_ENTRY_COLUMN = "the entries table has no entry column; add one, naming entries/<ID>.md "
             + "in each row (that file holds the goal, verify, next action and why)";
     private static final Pattern DATED_PARENTHESIS = Pattern.compile("\\([^()]*\\d{4}-\\d{2}-\\d{2}[^()]*\\)");
