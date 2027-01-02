@@ -68,6 +68,8 @@ class CoordLandRowTest {
 
         Files.createDirectories(kb);
         git(kb, "init", "-q", "-b", "master");
+        git(kb, "config", "user.name", "t");
+        git(kb, "config", "user.email", "t@t");
         planFile = kb.resolve("plans/coordinator-plan.md");
         Fixtures.write(planFile, PLAN);
         Fixtures.write(kb.resolve("plans/entries/T-A.md"), "# T-A\n");

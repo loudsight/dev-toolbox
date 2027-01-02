@@ -89,12 +89,19 @@ private static final String PARKED = "- [ ] PARKED T-NEW: fix it, names no class
         return Cmd.of(command).discardErr().capture().stdout().strip();
     }
 
+    /** The identity is set in the repo because the command under test commits with plain git. */
+    private static void initKb(Path kb) {
+        git(kb, "init", "-q", "-b", "master");
+        git(kb, "config", "user.name", "t");
+        git(kb, "config", "user.email", "t@t");
+    }
+
     /** The plan fixture committed in a kb git repo at {@code root}/kbrepo. */
     private static Path committedPlan(Path root) throws IOException {
         setUp(root);
         Path kb = root.resolve("kbrepo");
         Path plan = Fixtures.write(kb.resolve("plans/coordinator-plan.md"), fixture("tags/plan-add-entry.md"));
-        git(kb, "init", "-q", "-b", "master");
+        initKb(kb);
         git(kb, "add", "plans/coordinator-plan.md");
         git(kb, "commit", "-q", "-m", "plan");
         return plan;
@@ -600,7 +607,7 @@ private static final String PARKED = "- [ ] PARKED T-NEW: fix it, names no class
         Path kb = root.resolve("kbrepo");
         Path plan = Fixtures.write(kb.resolve("plans/coordinator-plan.md"), fixture("tags/plan-add-pointer.md"));
         Fixtures.write(kb.resolve("plans/entries/T-L.md"), validEntry("T-L"));
-        git(kb, "init", "-q", "-b", "master");
+        initKb(kb);
         git(kb, "add", "plans");
         git(kb, "commit", "-q", "-m", "plan");
 

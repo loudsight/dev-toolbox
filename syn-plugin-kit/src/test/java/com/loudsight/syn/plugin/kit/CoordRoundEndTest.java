@@ -53,6 +53,9 @@ class CoordRoundEndTest {
         git(temp, "init", "-q", "--bare", origin.toString());
         Fixtures.entries(Fixtures.write(kb.resolve("plans/coordinator-plan.md"), PLAN));
         git(kb, "init", "-q", "-b", "master");
+        // The command under test commits with plain git, and the machine may have no identity of its own.
+        git(kb, "config", "user.name", "t");
+        git(kb, "config", "user.email", "t@t");
         git(kb, "add", ".");
         git(kb, "commit", "-q", "-m", "plan");
         git(kb, "remote", "add", "origin", origin.toString());
